@@ -1,0 +1,473 @@
+/* the whole page */
+.portfolio-page {
+  width: min(92%, 900px);
+  margin-bottom: 1rem;
+}
+
+/* the owner's bar: green = live, amber = private */
+.owner-banner {
+  background-color: rgba(127, 201, 143, 0.12);
+  border: 1px solid #7fc98f;
+  border-radius: 10px;
+  padding: 0.7rem 1rem;
+  margin-bottom: 1.5rem;
+  text-align: center;
+  font-size: 0.95rem;
+  color: var(--moonlight);
+}
+
+.owner-banner.private {
+  background-color: rgba(224, 168, 107, 0.12);
+  border-color: var(--candle);
+}
+
+.owner-banner a {
+  color: var(--candle);
+  font-weight: 600;
+}
+
+/* ---------- 1. who they are ---------- */
+.hero {
+  text-align: center;
+  margin-bottom: 2rem;
+}
+
+.avatar-initials {
+  width: 96px;
+  height: 96px;
+  margin: 0 auto 1rem;
+  border-radius: 50%;
+  border: 3px solid var(--candle);
+  background-color: var(--panel);
+  color: var(--candle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: "Fraunces", Georgia, serif;
+  font-size: 2.2rem;
+  font-weight: 600;
+}
+
+.hero h1 {
+  font-family: "Fraunces", Georgia, serif;
+  font-size: clamp(2rem, 6vw, 3rem);    /* smaller on phones, bigger on laptops */
+  color: var(--moonlight);
+  margin: 0;
+}
+
+.headline {
+  color: var(--mist);
+  font-size: 1.15rem;
+  margin: 0.4rem 0 1.2rem;
+}
+
+.social-links {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.social-links a,
+.discord-copy {
+  border: 1px solid var(--mist);
+  border-radius: 999px;
+  padding: 0.35rem 0.9rem;
+  background: transparent;
+  color: var(--moonlight);
+  font-family: inherit;
+  font-size: 0.9rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.social-links a:hover,
+.discord-copy:hover {
+  border-color: var(--candle);
+  color: var(--candle);
+}
+
+.copy-label {
+  margin-left: 0.3rem;
+  color: var(--mist);
+  font-size: 0.8rem;
+}
+
+/* ---------- section cards ---------- */
+.panel {
+  background-color: var(--panel);
+  border-radius: 14px;
+  border-top: 4px solid var(--candle);
+  padding: 1.6rem;
+  margin-bottom: 1.5rem;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.panel h2 {
+  font-family: "Fraunces", Georgia, serif;
+  font-size: 1.4rem;
+  color: var(--candle);
+  margin: 0 0 1rem;
+}
+
+.muted {
+  color: var(--mist);
+}
+
+/* ---------- 2. about ---------- */
+.bio {
+  margin: 0 0 1rem;
+  color: var(--moonlight);
+  line-height: 1.65;
+  white-space: pre-line;      /* keeps their line breaks */
+}
+
+.skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.skill {
+  background-color: var(--dusk);
+  color: var(--candle);
+  border-radius: 999px;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+/* ---------- 3. projects ---------- */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 1.2rem;
+}
+
+.chip {
+  border: 1px solid var(--mist);
+  border-radius: 999px;
+  padding: 0.25rem 0.8rem;
+  color: var(--mist);
+  font-size: 0.85rem;
+  text-decoration: none;
+}
+
+.chip:hover {
+  color: var(--candle);
+  border-color: var(--candle);
+}
+
+.chip.active {
+  background-color: var(--candle);
+  border-color: var(--candle);
+  color: var(--dusk);
+  font-weight: 600;
+}
+
+.project-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));   /* 1 on phones, 3 on laptops */
+  gap: 1rem;
+}
+
+.project-card {
+  background-color: var(--dusk);
+  border-radius: 12px;
+  overflow: hidden;              /* image keeps the rounded corners */
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.15s;
+}
+
+.project-card:hover {
+  transform: translateY(-3px);
+}
+
+.project-card img {
+  width: 100%;
+  height: 150px;
+  object-fit: cover;
+}
+
+.project-body {
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;                  /* links line up at the bottom of every card */
+}
+
+.lang-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-bottom: 0.6rem;
+}
+
+.lang-badge {
+  background-color: var(--panel);
+  color: var(--candle);
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+}
+
+.project-body h3 {
+  margin: 0 0 0.4rem;
+  font-size: 1.1rem;
+}
+
+.project-body h3 a {
+  color: var(--moonlight);
+  text-decoration: none;
+}
+
+.project-body h3 a:hover {
+  color: var(--candle);
+}
+
+.project-body p {
+  margin: 0 0 0.8rem;
+  color: var(--mist);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  flex-grow: 1;
+}
+
+.repo-stats {
+  display: flex;
+  gap: 0.9rem;
+  margin-bottom: 0.8rem;
+  color: var(--mist);
+  font-size: 0.8rem;
+}
+
+.project-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  font-size: 0.88rem;
+}
+
+.project-links a {
+  color: var(--candle);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.project-links a:hover {
+  text-decoration: underline;
+}
+
+/* ---------- 4. testimonials ---------- */
+.testimonial-list {
+  display: grid;
+  gap: 1rem;
+}
+
+.quote {
+  margin: 0;
+  padding: 1rem 1.2rem;
+  background-color: var(--dusk);
+  border-radius: 12px;
+  border-left: 3px solid var(--candle);
+}
+
+.quote blockquote {
+  margin: 0 0 0.8rem;
+  color: var(--moonlight);
+  font-style: italic;
+  line-height: 1.6;
+  white-space: pre-line;
+}
+
+.quote figcaption {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  color: var(--moonlight);
+  font-size: 0.9rem;
+}
+
+.quote-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.quote-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.35rem;
+}
+
+.verified-tag {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #7fc98f;
+  border: 1px solid #7fc98f;
+  border-radius: 999px;
+  padding: 0.1rem 0.55rem;
+}
+
+.verified-tag a {
+  color: inherit;
+}
+
+.about-tag {
+  font-size: 0.72rem;
+  color: var(--mist);
+  border: 1px solid var(--mist);
+  border-radius: 999px;
+  padding: 0.1rem 0.55rem;
+  text-decoration: none;
+}
+
+.about-tag:hover {
+  color: var(--candle);
+  border-color: var(--candle);
+}
+
+/* ---------- not available + footer ---------- */
+.unavailable {
+  text-align: center;
+}
+
+.unavailable p {
+  color: var(--mist);
+}
+
+.home-link {
+  color: var(--candle);
+  font-weight: 600;
+}
+
+.portfolio-footer {
+  text-align: center;
+  color: var(--mist);
+  font-size: 0.85rem;
+  padding: 0.5rem 0 2rem;
+}
+
+/* "Myfolio" + logo in the footer — same colour and font as the top bar's logo */
+.footer-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-left: 0.2rem;
+  color: var(--candle);
+  font-family: "Fraunces", Georgia, serif;
+  font-weight: 600;
+}
+
+.footer-logo {
+  width: 18px;
+  height: 18px;
+}
+
+/* ---------- project detail page ---------- */
+.back-link {
+  display: inline-block;
+  margin-bottom: 1.2rem;
+  color: var(--mist);
+  text-decoration: none;
+  font-size: 0.9rem;
+}
+
+.back-link:hover {
+  color: var(--candle);
+}
+
+.project-hero {
+  margin-bottom: 1.5rem;
+}
+
+.project-hero h1 {
+  font-family: "Fraunces", Georgia, serif;
+  font-size: clamp(1.8rem, 5vw, 2.6rem);
+  color: var(--moonlight);
+  margin: 0.3rem 0 0.6rem;
+}
+
+.project-lead {
+  color: var(--mist);
+  font-size: 1.1rem;
+  line-height: 1.6;
+  margin: 0 0 1rem;
+  white-space: pre-line;
+}
+
+.project-buttons {
+  justify-content: flex-start;   /* left-aligned here, centered on the main page */
+  margin-top: 0.8rem;
+}
+
+.project-image {
+  width: 100%;
+  max-height: 420px;
+  object-fit: cover;
+  border-radius: 14px;
+  margin-bottom: 1.5rem;
+}
+
+/* the case study: Problem / Process / Tools / Results */
+.case-section + .case-section {
+  margin-top: 1.6rem;
+  padding-top: 1.6rem;
+  border-top: 1px solid rgba(169, 164, 196, 0.2);   /* faint line between parts */
+}
+
+.story-text {
+  margin: 0;
+  color: var(--moonlight);
+  line-height: 1.7;
+  white-space: pre-line;         /* keeps their paragraphs */
+}
+
+.empty-story p {
+  margin: 0;
+  color: var(--mist);
+  text-align: center;
+}
+
+.empty-story a {
+  color: var(--candle);
+  font-weight: 600;
+}
+/* logo on the left, "Dashboard" + 🌞 together on the right */
+.public-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.public-dashboard-link {
+  color: var(--mist);
+  text-decoration: none;
+  font-size: 0.95rem;
+}
+
+.public-dashboard-link:hover {
+  color: var(--candle);
+}
+
+/* portfolio background: a soft amber glow instead of the dashboard picture */
+body {
+  background-color: var(--dusk);
+  background-image: radial-gradient(ellipse at top, rgba(229, 164, 95, 0.16), transparent 120%);
+}
+
+body.light-mode {
+  background-image: radial-gradient(ellipse at top, rgba(194, 135, 63, 0.14), transparent 120%);
+}
+
+/* the PDF button: amber, so it stands out from the GitHub / LinkedIn buttons */
+.social-links .pdf-btn {
+  border-color: var(--candle);
+  color: var(--candle);
+}

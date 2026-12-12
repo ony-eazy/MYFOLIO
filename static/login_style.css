@@ -68,6 +68,12 @@ input[type="submit"] {
   font-weight: 600;
 }
 
+/* only the Continue button is centered (NOT every button — Sign Up and 🌞 stay put) */
+input[type="submit"] {
+  display: block;           /* needed so margin auto can center */
+  margin: 1rem auto 0 auto; /* centered, with a gap above — same as the signup page */
+}
+
 input[type="submit"]:hover,
 button:hover {
   background-color: var(--candle);
@@ -155,4 +161,48 @@ body.light-mode {
   color: #e06b6b;      /* soft red */
   font-size: 0.9rem;
   margin-bottom: 0.8rem;
+}
+
+/* "Show / Hide" under each password box (added by password_tools.js) */
+.pw-toggle {
+  display: block;
+  margin: -0.2rem 0 0 auto;      /* pushed to the right, just under the box */
+  padding: 0.15rem 0;
+  background: none;
+  border: none;
+  color: var(--mist);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pw-toggle:hover {
+  background: none;              /* undo the general button hover colour */
+  color: var(--candle);
+}
+
+/* "⚠ Caps Lock is on" */
+.caps-warning {
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+  color: var(--candle);
+}
+
+/* password reset pages */
+.reset-text {
+  color: var(--mist);
+  line-height: 1.5;
+  margin: 0 0 1rem;
+}
+
+.reset-link {
+  color: var(--candle);
+  font-size: 0.9rem;
+}
+
+label[for="confirmPassword"] {
+  display: block;
+  margin-bottom: 0.3rem;
+  color: var(--mist);
+  font-size: 0.9rem;
 }

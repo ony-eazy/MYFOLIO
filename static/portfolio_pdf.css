@@ -1,0 +1,172 @@
+/* always dark on white: this page is made for paper */
+@page {
+  margin: 0;  /* no margin = no room for the browser's date, title, address and page number */
+}
+
+body {
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 1.5rem;
+  background: #FFFFFF;
+  color: #1A1A1A;
+  font-family: "Inter", system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+a {
+  color: #8A5A1E;
+  overflow-wrap: anywhere;      /* long addresses wrap instead of running off the page */
+}
+
+.pdf-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 2rem;
+}
+
+#savePdf {
+  border: none;
+  border-radius: 8px;
+  padding: 0.6rem 1.2rem;
+  background: #E0A86B;
+  color: #1C1A2E;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+h1, h2, h3 {
+  font-family: "Fraunces", Georgia, serif;
+}
+
+h1 {
+  margin: 0;
+  font-size: 2.2rem;
+}
+
+h2 {
+  margin: 1.8rem 0 0.6rem;
+  padding-bottom: 0.2rem;
+  border-bottom: 2px solid #E0A86B;
+  font-size: 1.35rem;
+}
+
+h3 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+h4 {
+  margin: 0.9rem 0 0.2rem;
+  color: #8A5A1E;
+}
+
+p {
+  margin: 0.3rem 0;
+}
+
+.headline {
+  color: #555555;
+  font-size: 1.1rem;
+}
+
+.text {
+  white-space: pre-line;        /* keeps paragraphs */
+}
+
+.meta,
+.muted {
+  color: #555555;
+  font-size: 0.9rem;
+}
+
+.contact {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+}
+
+.project + .project {
+  margin-top: 1.6rem;
+  padding-top: 1.6rem;
+  border-top: 1px solid #DDDDDD;
+}
+
+.shot {
+  max-width: 100%;
+  max-height: 300px;
+  margin: 0.5rem 0;
+}
+
+/* testimonials (the HTML comes from _quote.html) */
+.quote {
+  margin: 0.7rem 0;
+  padding-left: 0.9rem;
+  border-left: 3px solid #E0A86B;
+}
+
+.quote blockquote {
+  margin: 0 0 0.4rem;
+  font-style: italic;
+  white-space: pre-line;
+}
+
+.quote figcaption {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.9rem;
+}
+
+.quote-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+
+.verified-tag,
+.verified-tag a {
+  color: #2E7D45;
+}
+
+.portfolio-footer {
+  margin-top: 2rem;
+  color: #555555;
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.footer-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: #8A5A1E;
+  vertical-align: middle;
+}
+
+.footer-logo {
+  width: 18px;
+  height: 18px;
+}
+
+@media print {
+  body {
+    max-width: none;
+    padding: 16mm;   /* the white border, now inside the page */
+    -webkit-box-decoration-break: clone; 
+    box-decoration-break: clone;  /* keep the padding on every page */
+  }
+
+  .pdf-toolbar {
+    display: none;
+  }
+
+  h2, h3, h4 {
+    break-after: avoid;         /* a heading never sits alone at the bottom of a sheet */
+  }
+
+  .quote, .shot {
+    break-inside: avoid;        /* never cut in half between two sheets */
+  }
+}

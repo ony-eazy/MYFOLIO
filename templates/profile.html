@@ -34,11 +34,15 @@
 
         <label for="email">Email</label>
         <input type="email" id="email" value="{{ user.Email }}" disabled>
+                <label class="show-switch">
+          <input type="checkbox" name="show_email" value="1" {{ 'checked' if user.Show_email }}>
+          Show my email on my portfolio
+        </label>
 
         <!-- editable fields -->
         <label for="full_name">Full name</label>
         <input type="text" id="full_name" name="full_name"
-               value="{{ user.Full_name or '' }}" maxlength="45" required>
+               value="{{ user.Full_name or '' }}" maxlength="100" required>
 
         <label for="role_headline">Headline</label>
         <input type="text" id="role_headline" name="role_headline"
@@ -73,13 +77,45 @@
                pattern="@?[A-Za-z0-9_.]{2,32}"
                title="2–32 characters: letters, numbers, _ and ."
                placeholder="your_username">
-
-
+                       <label for="phone">Phone <span class="optional">(optional)</span></label>
+        <input type="tel" id="phone" name="phone" autocomplete="tel"
+               value="{{ user.Phone or '' }}" maxlength="25"
+               placeholder="+234 801 234 5678">
+        <label class="show-switch">
+          <input type="checkbox" name="show_phone" value="1" {{ 'checked' if user.Show_phone }}>
+          Show my phone number on my portfolio
+        </label>
         <button type="submit" id="saveBtn">Save changes</button>
       </form>
 
-      <!-- outside the form, so clicking it never submits it -->
-      <button type="button" id="publishBtn">Publish profile</button>
+            <!-- publish: its own small form, outside the profile form -->
+      <section class="publish-box" id="publish">
+        {% if user.Is_published %}
+          <p class="publish-status live">🟢 Your portfolio is live:
+            <a href="/u/{{ user.Username }}" target="_blank">{{ request.host }}/u/{{ user.Username }} ↗</a></p>
+          <form action="/profile/publish" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="unpublish">
+            <button type="submit" id="unpublishBtn">Unpublish</button>
+          </form>
+        {% else %}
+          <p class="publish-status">⚪ Your portfolio is private. Only you can see it.</p>
+          {% if missing %}
+            <p class="publish-hint">Before you can publish:</p>
+            <ul class="publish-missing">
+              {% for label, link in missing %}
+                <li><a href="{{ link }}">{{ label }} →</a></li>
+              {% endfor %}
+            </ul>
+          {% endif %}
+          <form action="/profile/publish" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="publish">
+            <button type="submit" id="publishBtn" {{ 'disabled' if missing }}>Publish profile</button>
+          </form>
+        {% endif %}
+        <a href="/u/{{ user.Username }}" target="_blank" class="preview-link">Preview my portfolio ↗</a>
+      </section>
             <!-- far from Save, in red, so it's never clicked by accident -->
       <div class="danger-zone">
         <a href="/account/delete" class="danger-link">Delete account</a>

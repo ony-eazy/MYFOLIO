@@ -111,6 +111,75 @@
   color: var(--dusk);            /* fills in on hover */
 }
 
+/* publish box under the profile form */
+.publish-box {
+  margin-top: 1.5rem;
+  padding: 1rem;
+  border-radius: 10px;
+  border: 1px solid rgba(169, 164, 196, 0.35);
+  text-align: center;
+}
+
+.publish-status {
+  margin: 0 0 0.8rem;
+  color: var(--moonlight);
+}
+
+.publish-status a {
+  color: var(--candle);
+  word-break: break-all;        /* long links wrap instead of overflowing on phones */
+}
+
+.publish-hint {
+  margin: 0 0 0.3rem;
+  color: var(--mist);
+  font-size: 0.9rem;
+}
+
+.publish-missing {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0.8rem;
+}
+
+.publish-missing a {
+  color: var(--candle);
+  font-size: 0.9rem;
+}
+
+/* greyed out until the checklist is done */
+#publishBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+#publishBtn:disabled:hover {
+  background-color: transparent;
+  color: var(--candle);          /* no hover effect while disabled */
+}
+
+/* Unpublish — quiet, so it's not clicked by accident */
+#unpublishBtn {
+  background: none;
+  border: 1px solid var(--mist);
+  color: var(--mist);
+  border-radius: 8px;
+  padding: 0.5rem 1.2rem;
+  cursor: pointer;
+}
+
+#unpublishBtn:hover {
+  color: var(--moonlight);
+  border-color: var(--moonlight);
+}
+
+.preview-link {
+  display: inline-block;
+  margin-top: 0.8rem;
+  color: var(--mist);
+  font-size: 0.9rem;
+}
+
 /* "Cancel" under the save button on the edit-project form */
 .cancel-link {
   display: block;
@@ -434,4 +503,55 @@
 .unverify-link {
   color: var(--mist);
   font-size: 0.85rem;
+}
+
+/* "Show ... on my portfolio" tick box, on one line */
+.profile-card .show-switch {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: -0.5rem 0 1.2rem;
+  cursor: pointer;
+}
+
+.profile-card .show-switch input[type="checkbox"] {
+  width: auto;                   /* undo the full-width text-box style */
+  margin: 0;
+  accent-color: var(--candle);
+}
+
+/* "Email me a code" / "Confirm" on the testimonial link */
+.code-form {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+
+.profile-card .code-form input {
+  width: auto;                   /* undo the full-width text-box style */
+  flex: 1 1 180px;
+  margin: 0;
+}
+
+.quiet-btn {
+  background: none;
+  border: 1px solid var(--candle);
+  color: var(--candle);
+  border-radius: 8px;
+  padding: 0.5rem 1.2rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.quiet-btn:hover {
+  background-color: var(--candle);
+  color: var(--dusk);
+}
+
+/* small note under the contact box */
+.field-note {
+  text-align: left;
+  margin: -0.8rem 0 1.2rem;
 }

@@ -370,3 +370,8 @@ body.light-mode .topbar {
   border: 1px solid #e06b6b;
   color: #e06b6b;
 }
+
+.nav-user {
+  color: var(--candle);
+  font-weight: 600;
+}

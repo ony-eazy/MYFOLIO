@@ -13,14 +13,8 @@ html {
 }
 
 body {
-  background-image:
-    linear-gradient(rgba(0, 0, 10, 0.7), rgba(0, 0, 10, 0.7)),
-    url("signup_background.png");
-  min-height: 100vh;
+  background-image: linear-gradient(rgba(0, 0, 0, 0.7), rgba(0, 0, 10, 0.7)),url("login_background.png");
   background-color: var(--dusk);
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
   color: var(--moonlight);
   font-family: "Inter", system-ui, sans-serif;
   display: flex;
@@ -91,6 +85,22 @@ input[type="submit"]:hover {
   color: var(--moonlight);
 }
 
+#Loginlink {
+  background-color: var(--moonlight);
+  color: var(--dusk);
+  border: none;
+  padding: 0.4rem 1rem;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  cursor: pointer;          /* shows the hand cursor on hover */
+  font-weight: 490;
+}
+
+#Loginlink:hover {
+  background-color: var(--candle);
+  color: var(--moonlight);
+}
+
 /* logo + symbol */
 .brand {
   display: flex;
@@ -102,13 +112,13 @@ input[type="submit"]:hover {
 }
 .brand span {
   font-family: "Fraunces", Georgia, serif;
-  font-size: 3.0rem;
+  font-size: 2.0rem;
   font-weight: 600;
   color: var(--candle);
 }
 .logo-mark {
-  width: 88px;
-  height: 88px;
+  width: 50px;
+  height: 50px;
 }
 
 /* back link */
@@ -136,7 +146,7 @@ body.light-mode {
 
   background-image:
     linear-gradient(rgba(244, 242, 248, 0.75), rgba(244, 242, 248, 0.75)),
-    url("signup_background.png");
+    url("login_background.png");
 }
 
 body.light-mode label {
@@ -165,4 +175,68 @@ body.light-mode label {
 #themeToggler:hover {
   background: var(--candle);
   color: var(--moonlight);
+}
+
+/* error / success messages (they had no style on this page) */
+.flash {
+  width: min(90%, 400px);
+  box-sizing: border-box;
+  padding: 0.7rem 1rem;
+  border-radius: 8px;
+  margin: 0 0 1rem;
+  text-align: center;
+  font-size: 0.95rem;
+}
+
+.flash.error {
+  background-color: rgba(224, 107, 107, 0.15);
+  border: 1px solid #e06b6b;
+  color: #e06b6b;
+}
+
+.flash.success {
+  background-color: rgba(224, 168, 107, 0.15);
+  border: 1px solid var(--candle);
+  color: var(--candle);
+}
+
+/* "Log in instead →" inside the email-taken message */
+.flash-link {
+  display: block;
+  margin-top: 0.4rem;
+  color: var(--candle);
+  font-weight: 600;
+}
+
+/* small grey rules under the username box */
+.field-hint {
+  margin: 0.2rem 0 1.2rem;
+  font-size: 0.8rem;
+  color: var(--mist);
+  line-height: 1.4;
+}
+
+/* "Show / Hide" under each password box (added by password_tools.js) */
+.pw-toggle {
+  display: block;
+  margin: -0.2rem 0 0 auto;      /* pushed to the right, just under the box */
+  padding: 0.15rem 0;
+  background: none;
+  border: none;
+  color: var(--mist);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pw-toggle:hover {
+  background: none;              /* undo the general button hover colour */
+  color: var(--candle);
+}
+
+/* "⚠ Caps Lock is on" */
+.caps-warning {
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+  color: var(--candle);
 }

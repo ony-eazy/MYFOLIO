@@ -61,24 +61,42 @@
       {% if verified %}
         <div class="verified-box">
           {% if verified.avatar %}
-            <img src="{{ verified.avatar }}" alt="" class="verified-avatar">
+            <img src="{{ verified.avatar }}" alt="" class="verified-avatar" onerror="this.remove()">
           {% endif %}
           <div class="verified-text">
-            <strong>✔ Verified as @{{ verified.handle }}</strong>
+                        <strong>✔ Verified as {{ verified.email or ("@" ~ verified.handle if verified.handle else verified.name) }}</strong>
             <span>via {{ verified_label }}</span>
           </div>
           <a href="/t/{{ req.Token }}/unverify" class="unverify-link">Not you?</a>
         </div>
-      {% elif providers %}
+      {% else %}
         <div class="verify-box">
           <p class="verify-title">Verify who you are <span class="optional">(optional)</span></p>
-          <p class="hint-small">Do this first — it leaves this page. Verified testimonials get a ✔ badge.
-            We only see your public profile.</p>
-          <div class="verify-buttons">
-            {% for key, label in providers %}
-              <a href="/t/{{ req.Token }}/verify/{{ key }}" class="verify-btn">{{ label }}</a>
-            {% endfor %}
-          </div>
+          <p class="hint-small">Do this first, because it reloads this page. Verified testimonials get a ✔ badge.</p>
+          {% if providers %}
+            <div class="verify-buttons">
+              {% for key, label in providers %}
+                <a href="/t/{{ req.Token }}/verify/{{ key }}" class="verify-btn">{{ label }}</a>
+              {% endfor %}
+            </div>
+          {% endif %}
+
+          <p class="hint-small">Or use your email. Only {{ owner_name }} will see it.</p>
+          <form action="/t/{{ req.Token }}/email/send" method="post" class="code-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="email" name="email" maxlength="255" required
+                   placeholder="you@example.com" aria-label="Your email">
+            <button type="submit" class="quiet-btn">Email me a code</button>
+          </form>
+          {% if code_sent %}
+            <form action="/t/{{ req.Token }}/email/confirm" method="post" class="code-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code"
+                     pattern="[0-9]{6}" maxlength="6" required
+                     placeholder="6-digit code" aria-label="6-digit code">
+              <button type="submit" class="quiet-btn">Confirm</button>
+            </form>
+          {% endif %}
         </div>
       {% endif %}
 
@@ -86,7 +104,7 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
         <label for="author_name">Your name</label>
-        {% if verified %}
+        {% if verified and verified.name %}
           <!-- disabled boxes aren't sent — the server uses the verified name instead -->
           <input type="text" id="author_name" value="{{ verified.name }}" disabled>
         {% else %}
@@ -109,6 +127,14 @@
         <label for="content">Your testimonial</label>
         <textarea id="content" name="content" rows="6" minlength="20" maxlength="1000" required
                   placeholder="What was it like working with them? What did they do well?">{{ form.get('content', '') }}</textarea>
+
+                          <label for="contact_email">Email recruiters can use to contact you
+          <span class="optional">(optional)</span></label>
+        <input type="email" id="contact_email" name="contact_email" maxlength="255"
+               value="{{ form.get('contact_email', verified.email if verified and verified.email else '') }}"
+               placeholder="you@example.com">
+        <p class="hint-small field-note">Leave empty to stay private. If you fill it in,
+          it's shown on {{ owner_name }}'s portfolio.</p>
 
         <button type="submit" id="saveBtn">Send testimonial</button>
         <p class="hint-small">Your name, role and words may be shown publicly on their portfolio.

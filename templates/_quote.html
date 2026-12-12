@@ -1,0 +1,29 @@
+{# one approved testimonial — used inside a  {% for t in testimonials %}  loop #}
+<figure class="quote">
+  <blockquote>{{ t.Content }}</blockquote>
+  <figcaption>
+    {% if t.Image_url %}
+      <img src="{{ t.Image_url }}" alt="" class="quote-avatar" onerror="this.remove()">
+    {% endif %}
+    <div>
+      <strong>{{ t.Author_name }}</strong>{% if t.Author_role %}, {{ t.Author_role }}{% endif %}
+      {% if t.Relationship %}<span class="muted">· {{ t.Relationship }}</span>{% endif %}
+      <div class="quote-tags">
+        {% if t.Verified_via %}
+          <span class="verified-tag">✔ Verified via {{ provider_labels.get(t.Verified_via, t.Verified_via) }}
+            {%- if t.Verified_handle %} ·
+              {% if t.Verified_url and t.Verified_url.startswith('https://') %}
+                <a href="{{ t.Verified_url }}" target="_blank" rel="noopener noreferrer nofollow">@{{ t.Verified_handle }}</a>
+              {%- else %}@{{ t.Verified_handle }}{% endif %}
+            {%- endif %}</span>
+        {% endif %}
+        {% if t.Project_title and not hide_about %}
+          <a class="about-tag" href="{{ url_for('portfolio_project', username=owner.Username, project_id=t.Project_id) }}">About: {{ t.Project_title }}</a>
+        {% endif %}
+                {% if t.Contact_email %}
+          <a class="about-tag" href="mailto:{{ t.Contact_email }}?subject={{ ('About your testimonial for ' ~ (owner.Full_name or owner.Username))|urlencode }}">✉ Contact</a>
+        {% endif %}
+      </div>
+    </div>
+  </figcaption>
+</figure>

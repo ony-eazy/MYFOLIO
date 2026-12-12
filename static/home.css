@@ -23,7 +23,6 @@
   --mist: #A9A4C4;
   --candle: #E0A86B;
   --candle-dim: #B98A58;
-  --see-through: rgba(10, 10, 10, 10);
 }
 
 * {
@@ -61,7 +60,8 @@ section { padding-block: 3.5rem; }
   position: sticky;
   top: 0;
   z-index: 100;
-  background-color: var(--see-through);  /* palette color: surface */
+  background-color: rgba(28, 26, 46, 0.85);   /* see-through dusk, same as logged-in pages */
+  backdrop-filter: blur(6px);                 /* blurs what scrolls underneath */
   padding-block: 1.0rem;
 }
 
@@ -173,7 +173,7 @@ a:hover { color: var(--candle-dim); }
 
 /* ---------- how it works panel ---------- */
 .panel {
-  background-color: var(--see-through);  /* palette color: surface */
+  background-color: var(--panel);             /* same card colour as logged-in pages */
   border-radius: 14px;
   padding: 2rem;
 }
@@ -256,4 +256,54 @@ footer {
 @media (prefers-reduced-motion: reduce) {
   .hero, section { animation: none; }
   html { scroll-behavior: auto; }
+}
+/* LIGHT mode — same colours as the logged-in pages (theme.js switches it) */
+body.light-mode {
+  background-image:
+    linear-gradient(rgba(244, 242, 248, 0.6), rgba(244, 242, 248, 0.6)),
+    url("home_background.jpg");
+  --dusk: #F4F2F8;
+  --panel: #FFFFFF;
+  --moonlight: #26233F;
+  --mist: #6B6688;
+  --candle: #C2873F;
+  --candle-dim: #A66A2E;
+}
+
+body.light-mode .topbar {
+  background-color: rgba(244, 242, 248, 0.85);   /* see-through off-white */
+}
+
+/* the 🌞 / 🌙 button — same circle as the logged-in pages */
+#themeToggler {
+  background: var(--moonlight);
+  border: 1px solid var(--mist);
+  border-radius: 50%;
+  width: 40px;
+  height: 40px;
+  margin-left: 1.5rem;
+  font-size: 1.1rem;
+  cursor: pointer;
+  vertical-align: middle;
+  padding: 0;
+}
+
+#themeToggler:hover {
+  background: var(--candle);
+}
+
+/* numbered steps in "How it works" */
+.steps {
+  margin: 0;
+  padding-left: 1.4rem;
+}
+
+.steps li {
+  margin-bottom: 0.9rem;
+  max-width: 66ch;              /* same line length as the paragraphs */
+}
+
+.steps li::marker,
+.steps strong {
+  color: var(--candle);         /* amber numbers and step names */
 }

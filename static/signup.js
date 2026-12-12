@@ -10,11 +10,13 @@ const confirmPasswordInput = document.getElementById("confirmPassword");
 const strengthMsg = document.getElementById("strengthMsg");
 const matchMsg = document.getElementById("matchMsg");
 const form = document.querySelector("form");
+const loginPrompt = document.getElementById("loginPrompt");
 
 // ---- STEP 1: reveal the password section ----
 continueBtn.addEventListener("click", function () {
   passwordSection.style.display = "block";
   continueBtn.style.display = "none";
+  loginPrompt.style.display = "none";      // the "Already have an account?" box goes away
 });
 
 // ---- STEP 2: reveal the confirm password section ----

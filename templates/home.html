@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Home</title>
+    <meta name="description" content="Turn your projects into a portfolio with case studies and verified testimonials, shared with one link.">
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
 
     <!-- Link to the EXTERNAL stylesheet (palette + fonts live in about.css) -->
@@ -29,6 +30,7 @@
                 <a href="#about">About</a>
                 <a href="#how">How it works</a>
                 <a href="#connect">Connect</a>
+                <button type="button" id="themeToggler">🌞</button>
             </nav>
         </div>  
     </header>
@@ -48,63 +50,67 @@
                 Myfolio
                 <span class="echo" aria-hidden="true">Myfolio</span>
             </h1>
-            <p class="tagline">Where your work gets a home worth sharing.</p>
+            <p class="tagline">Show what you built, how you built it, and who can vouch for it.</p>
         </section>
 
         <hr class="rule">
 
-        <!-- ABOUT: the motivation paragraphs -->
+        <!-- ABOUT: the story behind Myfolio -->
         <section id="about">
             <div class="panel">
-            <h2>Why we built this !!!</h2>
-
-            <p>
-                Myfolio is a place where anyone can build a clean portfolio and
-                show the world what they make. Whether you write code, design,
-                take photos, or create anything else, this is where your work
-                gets a home instead of being scattered across a dozen apps.
-            </p>
-
-            <p>
-                I built this because I kept seeing talented people struggle to
-                present themselves well. Their work was good, but it lived in
-                random folders, old links, and posts nobody could find. As a
-                Computer Science student, I wanted one simple, good-looking spot
-                where your portfolio speaks for you &mdash; no clutter, no design
-                skills required.
-            </p>
-
-            <p class="muted">
-                It's still a work in progress, and I'm building it in the open.
-                Every time I learn something new I come back and make it better.
-            </p>
+                <h2>Why I built this</h2>
+                <p>
+                    I kept seeing talented people struggle to present themselves well.
+                    Their work was good, but it lived in random folders, old links and
+                    posts nobody could find.
+                </p>
+                <p>
+                    As a Computer Science student, I wanted one good-looking place where
+                    a developer's work could speak for itself, with no design skills
+                    required. So I'm building it, in the open, and improving it as I learn.
+                </p>
+                <p class="muted">
+                    Myfolio is made mainly for developers, but anyone with projects to show is welcome.
+                </p>
             </div>
         </section>
 
         <hr class="rule">
 
-        <!-- HOW IT WORKS: a short panel explaining the flow -->
+        <!-- HOW IT WORKS: the real steps, in order -->
         <section id="how">
             <div class="panel">
                 <h2>How it works</h2>
-                <p>
-                    Make your profile, add the work you're proud of, and share
-                    one clean link. No templates to wrestle with &mdash; you focus
-                    on the work, and Showcase makes it look like it belongs.
-                </p>
+                <ol class="steps">
+                    <li><strong>Add your projects.</strong> Paste a public GitHub link and
+                        Myfolio fills in the details it finds, like the languages and description.</li>
+                    <li><strong>Tell the story.</strong> Explain the problem, your process,
+                        the tools you used and the results.</li>
+                    <li><strong>Get testimonials.</strong> Send a private link to someone you've
+                        worked with. They can verify who they are with GitHub, Discord or LinkedIn,
+                        and you approve what appears.</li>
+                    <li><strong>Publish and share.</strong> Your portfolio stays private until
+                        you're ready. Then it's one link.</li>
+                </ol>
             </div>
         </section>
 
         <!-- CONNECT: real social links (no Instagram) -->
         <footer id="connect">
             <div class="buttons">
-            <a id="create-account" href="/signup">Create an account</a>
-            <a id="login" href="/login">Log in</a>
+            {% if session.get("user_id") %}
+              <!-- already logged in: no point offering login/signup -->
+              <a id="create-account" href="/dashboard">Go to your dashboard →</a>
+              <a id="login" href="/logout">Log out</a>
+            {% else %}
+              <a id="create-account" href="/signup">Create an account</a>
+              <a id="login" href="/login">Log in</a>
+            {% endif %}
             </div>
             <br>
             <br>
             <br>
-            <h2>Connect with us</h2>
+            <h2>Connect with me</h2>
             <ul class="social">
                 <li><a href="https://github.com/ony-eazy"><svg class="social-icon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23A11.5 11.5 0 0 1 12 5.803c1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222 0 1.606-.014 2.898-.014 3.293 0 .322.216.694.825.576C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/>
@@ -122,5 +128,6 @@
         </footer>
 
     </div>
+    <script src="{{ url_for('static', filename='theme.js') }}"></script>
 </body>
 </html>

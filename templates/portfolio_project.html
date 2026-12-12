@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% if unavailable %}Project not available{% else %}{{ project.Title }} — {{ name }}{% endif %} · Myfolio</title>
+    {% if unavailable %}
+    <meta name="robots" content="noindex">
+  {% else %}
+    {% set share_title = project.Title ~ " — " ~ name %}
+    {% set share_text = project.Description or ("A project by " ~ name ~ " on Myfolio") %}
+    {% set share_url = url_for('portfolio_project', username=owner.Username,
+                               project_id=project.Project_id, _external=True) %}
+    {% set share_type = "article" %}
+    {% include "_share_meta.html" %}
+    {% if not owner.Is_published %}
+      <meta name="robots" content="noindex">
+    {% endif %}
+  {% endif %}
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='dashboard_style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='portfolio_style.css') }}">
+</head>
+<body>
+  {% include "_public_topbar.html" %}
+
+  <main class="portfolio-page">
+  {% if unavailable %}
+    <section class="panel unavailable">
+      <h1>This project isn't available</h1>
+      <p>It may have been removed, or the link may be wrong.</p>
+      <a href="{{ url_for('portfolio', username=owner.Username) }}" class="home-link">← Back to {{ name }}'s portfolio</a>
+    </section>
+  {% else %}
+
+    {% if is_owner %}
+      <div class="owner-banner {{ 'private' if not owner.Is_published }}">
+        ✎ This is your project. <a href="/projects/{{ project.Project_id }}/edit">Edit it</a>
+        {% if not owner.Is_published %} · Your portfolio is private — only you can see this.{% endif %}
+      </div>
+    {% endif %}
+
+    <a class="back-link" href="{{ url_for('portfolio', username=owner.Username) }}#projects">← {{ name }}'s portfolio</a>
+
+    <!-- 1. the project at a glance -->
+    <section class="project-hero">
+      {% if langs %}
+        <div class="lang-badges">
+          {% for slug in langs %}<span class="lang-badge">{{ labels.get(slug, slug|capitalize) }}</span>{% endfor %}
+        </div>
+      {% endif %}
+      <h1>{{ project.Title }}</h1>
+      {% if project.Description %}<p class="project-lead">{{ project.Description }}</p>{% endif %}
+
+      {% if project.show_stars or project.show_updated %}
+        <div class="repo-stats">
+          {% if project.show_stars %}<span>⭐ {{ project.Github_stars }}</span>{% endif %}
+          {% if project.show_updated %}<span>Updated {{ project.Github_pushed_at|timeago }}</span>{% endif %}
+        </div>
+      {% endif %}
+
+      <div class="social-links project-buttons">
+        {% if project.Github_url and project.Github_url.startswith(('https://', 'http://')) %}
+          <a href="{{ project.Github_url }}" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        {% endif %}
+        {% if project.Project_link and project.Project_link.startswith(('https://', 'http://')) %}
+          <a href="{{ project.Project_link }}" target="_blank" rel="noopener noreferrer">Live site ↗</a>
+        {% endif %}
+      </div>
+    </section>
+
+    {% if project.Image_url %}
+      <img src="{{ project.Image_url }}" alt="{{ project.Title }}" class="project-image" onerror="this.remove()">
+    {% endif %}
+
+    <!-- 2. the case study — only the parts that were written -->
+    {% if project.Problem or project.Process or tools or project.Results %}
+      <section class="panel case-study">
+        {% if project.Problem %}
+          <div class="case-section"><h2>The problem</h2><p class="story-text">{{ project.Problem }}</p></div>
+        {% endif %}
+        {% if project.Process %}
+          <div class="case-section"><h2>The process</h2><p class="story-text">{{ project.Process }}</p></div>
+        {% endif %}
+        {% if tools %}
+          <div class="case-section">
+            <h2>Tools</h2>
+            <div class="skills">{% for tool in tools %}<span class="skill">{{ tool }}</span>{% endfor %}</div>
+          </div>
+        {% endif %}
+        {% if project.Results %}
+          <div class="case-section"><h2>Results</h2><p class="story-text">{{ project.Results }}</p></div>
+        {% endif %}
+      </section>
+    {% elif is_owner %}
+      <!-- only the owner sees this nudge — visitors just see no empty box -->
+      <section class="panel empty-story">
+        <p>Visitors don't see a case study yet.
+          <a href="/projects/{{ project.Project_id }}/edit">Add the problem, process, tools and results →</a></p>
+      </section>
+    {% endif %}
+
+    <!-- 3. what people say about THIS project -->
+    {% if testimonials %}
+      <section class="panel" id="testimonials">
+        <h2>What people say about this project</h2>
+        <div class="testimonial-list">
+          {% set hide_about = true %}
+          {% for t in testimonials %}
+            {% include "_quote.html" %}
+          {% endfor %}
+        </div>
+      </section>
+    {% endif %}
+
+  {% endif %}
+  </main>
+
+  {% include "_public_footer.html" %}
+  <script src="/static/theme.js"></script>
+</body>
+</html>

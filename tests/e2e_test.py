@@ -15,6 +15,7 @@ The Flask server does NOT need to be running — it talks to app.py directly.
 """
 import os, re, sys, secrets as _s
 from pathlib import Path
+from urllib.parse import urlparse, parse_qs
 
 # find the project folder (the one above tests/) so "import app" works from anywhere
 PROJECT = Path(__file__).resolve().parent.parent
@@ -47,6 +48,9 @@ U = "zz_test_" + _s.token_hex(3)
 E = U + "@example.com"
 PW = "Testpass1!"
 uid = None
+# restored at the end: the verify checks use pretend sign-ins instead of the real sites
+real_post, real_get = m.requests.post, m.requests.get
+real_ids = {k: v["client_id"] for k, v in m.OAUTH_PROVIDERS.items()}
 try:
     a = m.app.test_client()
 
@@ -58,6 +62,11 @@ try:
     check("signup: bad input shows errors", "Usernames are 3" in body and "valid email" in body
           and "Passwords need" in body and "match" in body)
     check("signup: bad input creates no account", q("SELECT COUNT(*) FROM users")[0][0] == before)
+    check("signup: after an error, username + email are refilled",
+          'value="bad name/x"' in body and 'value="nope"' in body)
+    check("signup: after an error, passwords are NOT refilled", 'value="weak"' not in body
+          and 'value="different"' not in body)
+    check("signup: username rules shown on the page", "3–30 characters" in body and "/u/" in body)
 
     # ---------- good signup ----------
     r = post(a, "/submit_signup", {"username": U, "email": E.upper(), "password": PW,
@@ -73,8 +82,19 @@ try:
     b = m.app.test_client()
     r = post(b, "/submit_signup", {"username": U, "email": "other_" + E, "password": PW,
                                    "confirmPassword": PW}, page="/signup")
-    check("signup: duplicate username -> friendly error, no crash",
-          r.status_code == 200 and b"already taken" in r.data)
+    body = r.data.decode()
+    check("signup: taken username -> 'username is taken', no crash",
+          r.status_code == 409 and "That username is taken" in body and "may already exist" not in body)
+    check("signup: taken username keeps the email they typed", f'value="other_{E}"' in body)
+    r = post(b, "/submit_signup", {"username": "zz_other_" + U[-6:], "email": E, "password": PW,
+                                   "confirmPassword": PW}, page="/signup")
+    body = r.data.decode()
+    check("signup: taken email -> 'may already exist' + Log in link",
+          r.status_code == 409 and "may already exist" in body and 'href="/login"' in body
+          and "Log in instead" in body)
+    check("signup: taken email creates no second account",
+          q("SELECT COUNT(*) FROM users WHERE Email = %s", (E,))[0][0] == 1
+          and q("SELECT COUNT(*) FROM users WHERE Username = %s", ("zz_other_" + U[-6:],))[0][0] == 0)
 
     # ---------- logout / login ----------
     r = a.get("/logout", follow_redirects=True)
@@ -84,6 +104,150 @@ try:
     r = post(a, "/login", {"username": U, "password": PW})
     check("login: right password -> dashboard", b"Welcome back" in r.data)
     check("login: old 'new user' greeting cleared", b"Account created" not in r.data)
+
+    # ---------- batch 2: login fixes ----------
+    r = a.get("/login")
+    check("A6: logged in + /login -> dashboard", r.status_code == 302 and r.headers["Location"].endswith("/dashboard"))
+    r = a.get("/signup")
+    check("A6: logged in + /signup -> dashboard", r.status_code == 302 and r.headers["Location"].endswith("/dashboard"))
+    a.get("/logout")
+    r = post(a, "/login", {"username": "  " + E.upper() + " ", "password": PW})
+    check("A3+A4: log in with EMAIL (any capitals, extra spaces)", b"Welcome back" in r.data)
+    a.get("/logout")
+    r = post(a, "/login", {"username": "  " + U + "  ", "password": PW})
+    check("A4: username with extra spaces works", b"Welcome back" in r.data)
+    a.get("/logout")
+    r = post(a, "/login", {"username": U, "password": " " + PW})
+    check("passwords are NOT trimmed (a space makes it wrong)", b"Invalid username or password" in r.data)
+    r = post(a, "/login", {"username": E, "password": "wrong"})
+    check("wrong password with email -> same vague message", b"Invalid username or password" in r.data)
+
+    r = a.get("/projects?lang=python")
+    check("A8: logged-out visit remembers the page in ?next=",
+          r.status_code == 302 and "next=/projects?lang%3Dpython" in r.headers["Location"].replace("%2F", "/").replace("%3F", "?"),
+          r.headers.get("Location"))
+    h = a.get("/login?next=/projects?lang=python").data.decode()
+    check("A8: login form carries the page in a hidden field", 'name="next" value="/projects?lang=python"' in h)
+    r = post(a, "/login", {"username": U, "password": PW, "next": "/projects?lang=python"},
+             page="/login?next=/projects?lang=python", follow=False)
+    check("A8: after login -> back to the page they wanted",
+          r.status_code == 302 and r.headers["Location"].endswith("/projects?lang=python"), r.headers.get("Location"))
+    a.get("/logout")
+    for bad in ("https://evil.example/", "//evil.example/", "/\\evil.example", "/logout"):
+        r = post(a, "/login", {"username": U, "password": PW, "next": bad}, page="/login", follow=False)
+        check(f"A8: unsafe next {bad!r} ignored -> dashboard",
+              r.status_code == 302 and r.headers["Location"].endswith("/dashboard"), r.headers.get("Location"))
+        a.get("/logout")
+    r = post(a, "/projects/1/delete", {}, page="/login", follow=False)
+    check("A8: a form submit while logged out has no ?next=",
+          r.status_code == 302 and r.headers["Location"].endswith("/login"), r.headers.get("Location"))
+    h = a.get("/login").data.decode()
+    check("A3: login label says 'Username or email'", "Username or email" in h)
+    check("A7: password helper script on login + signup", "password_tools.js" in h
+          and "password_tools.js" in a.get("/signup").data.decode())
+    post(a, "/login", {"username": U, "password": PW})     # logged in again for the rest of the test
+
+    # ---------- limiting login attempts (pretend computers, never 127.0.0.1) ----------
+    def from_ip(ip):
+        client = m.app.test_client()
+        client.environ_base["REMOTE_ADDR"] = ip
+        return client
+    def try_login(client, name, password):
+        return post(client, "/login", {"username": name, "password": password}).data.decode()
+    LOCKED = "Too many failed attempts"
+    one, other = from_ip("10.250.0.1"), from_ip("10.250.0.2")
+    for n in range(4):
+        h = try_login(one, U, "wrong")
+    check("lock: 4 wrong passwords -> still the normal message", "Invalid username or password" in h and LOCKED not in h)
+    try_login(one, U, "wrong")
+    check("lock: after 5 -> locked, even with the RIGHT password", LOCKED in try_login(one, E, PW))
+    check("lock: typing the email instead of the username doesn't get around it", LOCKED in try_login(one, E.upper(), PW))
+    h = try_login(other, U, PW)
+    check("lock: the same account from ANOTHER computer still works", "Welcome back" in h)
+    other.get("/logout")
+    for n in range(5):
+        try_login(one, "zz_nobody_" + U[-6:], "wrong")
+    check("lock: made-up usernames get the same lock message",
+          LOCKED in try_login(one, "zz_nobody_" + U[-6:], "wrong"))
+    many = from_ip("10.250.0.3")
+    for n in range(20):
+        try_login(many, f"zz_ghost{n}_{U[-6:]}", "wrong")
+    check("lock: 20 failures from one computer lock it for every account", LOCKED in try_login(many, U, PW))
+    fresh = from_ip("10.250.0.4")
+    for n in range(3):
+        try_login(fresh, U, "wrong")
+    try_login(fresh, U, PW); fresh.get("/logout")
+    for n in range(4):
+        try_login(fresh, U, "wrong")
+    check("lock: a successful login clears the count", LOCKED not in try_login(fresh, U, PW))
+
+    # ---------- password reset (pretend inbox, pretend computers) ----------
+    mail, real_mail = [], m.send_email
+    m.send_email = lambda to, subject, body: (mail.append((to, body)), True)[1]
+    try:
+        def link_in(body):
+            return re.search(r"http://localhost(/reset/[A-Za-z0-9_-]+)", body).group(1)
+        rs = from_ip("10.250.0.5")
+        h = rs.get("/login").data.decode()
+        check("reset: login page has 'Forgot your password?'", 'href="/forgot"' in h)
+        h = post(rs, "/forgot", {"username": "zz_nobody_" + U[-6:]}).data.decode()
+        same_page = "If that account exists" in h
+        check("reset: unknown account -> same 'check your email' page, no email", same_page and not mail)
+        h = post(rs, "/forgot", {"username": E.upper()}).data.decode()
+        check("reset: real account (by email) -> same page + email to the account's address",
+              "If that account exists" in h and len(mail) == 1 and mail[0][0] == E)
+        link = link_in(mail[0][1])
+        token = link.rsplit("/", 1)[1]
+        stored = q("SELECT Token_hash FROM password_resets WHERE User_id=%s", (uid,))
+        check("reset: link stored scrambled, never as itself", stored and token not in str(stored) and len(stored[0][0]) == 64)
+        h = rs.get(link).data.decode()
+        check("reset: link opens the form for this account", "Choose a new password" in h and U in h
+              and 'name="referrer" content="no-referrer"' in h)
+        h = post(rs, link, {"password": "weak", "confirmPassword": "other"}).data.decode()
+        check("reset: weak + mismatched password refused", "Passwords need 8+" in h and "match" in h)
+        for n in range(5):
+            try_login(rs, U, "wrong")
+        check("reset: (account now locked on this computer)", "Too many failed" in try_login(rs, U, PW))
+        NEW = "Newpass9!"
+        r = post(rs, link, {"password": NEW, "confirmPassword": NEW}, follow=False)
+        check("reset: new password saved -> sent to login", r.status_code == 302 and r.headers["Location"].endswith("/login"))
+        check("reset: old password no longer works", "Invalid username or password" in try_login(from_ip("10.250.0.6"), U, PW))
+        check("reset: new password works, and the lock was cleared", "Welcome back" in try_login(rs, U, NEW))
+        rs.get("/logout")
+        check("reset: link works only once", rs.get(link).status_code == 404)
+        post(rs, "/forgot", {"username": U})
+        post(rs, "/forgot", {"username": U})
+        first, second = link_in(mail[-2][1]), link_in(mail[-1][1])
+        post(rs, second, {"password": PW, "confirmPassword": PW})
+        check("reset: using one link cancels the others", rs.get(first).status_code == 404)
+        sent = len(mail)
+        post(rs, "/forgot", {"username": U})
+        check("reset: 4th link in an hour isn't sent (same page shown)", len(mail) == sent)
+        c = db(); cur = c.cursor()
+        cur.execute("DELETE FROM password_resets WHERE User_id=%s", (uid,)); c.commit(); c.close()
+        post(rs, "/forgot", {"username": U})
+        old = link_in(mail[-1][1])
+        c = db(); cur = c.cursor()
+        cur.execute("UPDATE password_resets SET Created_at = NOW() - INTERVAL 61 MINUTE WHERE User_id=%s", (uid,))
+        c.commit(); c.close()
+        check("reset: link expires after an hour", rs.get(old).status_code == 404)
+        check("reset: a made-up link -> 404", rs.get("/reset/not-a-real-link").status_code == 404)
+        check("reset: back to the original password", "Welcome back" in try_login(from_ip("10.250.0.7"), U, PW))
+        m.app.test_client().get("/logout")
+    finally:
+        m.send_email = real_mail
+
+    # ---------- publish: before the minimum is met ----------
+    def published(): return q("SELECT Is_published FROM users WHERE User_id=%s", (uid,))[0][0]
+    r = a.get("/profile")
+    h = r.data.decode()
+    check("publish: new account (no full name) -> /profile loads, no crash", r.status_code == 200, r.status_code)
+    check("publish: checklist shows BOTH missing items", "Add your full name" in h and "Add at least one project" in h)
+    check("publish: button greyed out", 'id="publishBtn" disabled' in h)
+    check("publish: starts private", published() == 0 and "Your portfolio is private" in h)
+    r = post(a, "/profile/publish", {"action": "publish"}, page="/profile")
+    check("publish: refused on the server too (button re-enabled by hand)",
+          published() == 0 and "Before publishing" in r.data.decode())
 
     # ---------- profile ----------
     r = post(a, "/profile", {"full_name": "Zz Tester", "role_headline": "Test dev", "bio": "Bio",
@@ -128,6 +292,122 @@ try:
     # second project, to test "delete project keeps testimonial as General"
     post(a, "/projects/new", dict(proj, title="ZZ Second", languages=[], other_languages=""), page="/projects/new")
     pid2 = q("SELECT Project_id FROM projects WHERE User_id=%s AND Title='ZZ Second'", (uid,))[0][0]
+
+    # ---------- publish: minimum met ----------
+    h = a.get("/profile").data.decode()
+    check("publish: full name + projects -> no checklist, button enabled",
+          "Before you can publish" not in h and 'id="publishBtn" disabled' not in h and 'id="publishBtn"' in h)
+    r = post(a, "/profile/publish", {"action": "banana"}, page="/profile", follow=False)
+    check("publish: made-up action -> 400", r.status_code == 400)
+    r = post(a, "/profile/publish", {"action": "publish"}, page="/profile")
+    h = r.data.decode()
+    check("publish: publishes + shows the live link", published() == 1 and "Your portfolio is live" in h
+          and f"/u/{U}" in h and 'id="unpublishBtn"' in h)
+    r = post(a, "/profile/publish", {"action": "unpublish"}, page="/profile")
+    check("publish: unpublish", published() == 0 and "private again" in r.data.decode())
+    post(a, "/profile/publish", {"action": "publish"}, page="/profile")
+    check("publish: published again (for the delete-last-project check later)", published() == 1)
+
+    # ---------- the public portfolio page ----------
+    v = m.app.test_client()                   # a stranger, not logged in
+    r = v.get(f"/u/{U}")
+    h = r.data.decode()
+    check("portfolio: published -> stranger sees it", r.status_code == 200 and "Zz Tester" in h and "ZZ Renamed" in h)
+    check("portfolio: no email anywhere on the public page", E not in h and "@example.com" not in h)
+    check("portfolio: stranger sees no owner bar", "owner-banner" not in h)
+    check("portfolio: capitals redirect to the exact address",
+          v.get(f"/u/{U.upper()}").status_code == 301)
+    check("portfolio: unknown user -> 404", v.get("/u/zz_nobody_here_123").status_code == 404)
+    h = v.get(f"/u/{U}").data.decode()
+    check("public top bar: NO Dashboard link for visitors", "public-dashboard-link" not in h)
+    h = a.get(f"/u/{U}").data.decode()
+    check("public top bar: Dashboard link when logged in", 'href="/dashboard" class="public-dashboard-link"' in h)
+    h = v.get("/home").data.decode()
+    check("homepage logged out: Create an account + Log in", 'href="/signup"' in h and 'href="/login"' in h
+          and "Go to your dashboard" not in h)
+    h = a.get("/home").data.decode()
+    check("homepage logged in: Go to dashboard + Log out (no login/signup)", "Go to your dashboard" in h
+          and 'href="/logout"' in h and 'href="/signup"' not in h and 'href="/login"' not in h)
+    r = v.get(f"/u/{U}/projects/{pid}")
+    check("project page: stranger sees the case study", r.status_code == 200 and b"ZZ Renamed" in r.data)
+    check("project page: 'Read more' on the portfolio links to it",
+          f'href="/u/{U}/projects/{pid}">Read more'.encode() in v.get(f"/u/{U}").data)
+    check("project page: someone else's project under this name -> 404",
+          v.get(f"/u/{U}/projects/{other_id}").status_code == 404)
+    h = v.get(f"/u/{U}").data.decode()
+    check("link preview: og:title + full og:url on the portfolio",
+          '<meta property="og:title" content="Zz Tester — Test dev">' in h and f'/u/{U}">' in h and 'property="og:url" content="http' in h)
+    check("link preview: published portfolio is NOT noindex", 'name="robots"' not in h)
+
+    # ---------- the PDF page ----------
+    c = db(); cur = c.cursor()
+    cur.execute("UPDATE projects SET Problem='ZZ PROBLEM', Results='ZZ RESULTS' WHERE Project_id=%s", (pid,))
+    c.commit(); c.close()
+    r = v.get(f"/u/{U}/pdf"); h = r.data.decode()
+    check("pdf: stranger sees every project with its full case study", r.status_code == 200
+          and "ZZ Renamed" in h and "ZZ Second" in h and "ZZ PROBLEM" in h and "ZZ RESULTS" in h)
+    check("pdf: no email on it, and search engines skip it", E not in h and 'content="noindex"' in h)
+    check("pdf: the portfolio links to it", f'href="/u/{U}/pdf"' in v.get(f"/u/{U}").data.decode())
+    check("pdf: capitals redirect, unknown user -> 404", v.get(f"/u/{U.upper()}/pdf").status_code == 301
+          and v.get("/u/zz_nobody_here_123/pdf").status_code == 404)
+
+    r = post(a, "/profile", {"full_name": "x" * 101, "role_headline": "", "bio": "", "skills": "",
+                             "github_url": "", "linkedin_url": "", "discord_username": ""})
+    check("profile: 101-character full name refused, no crash", "too long" in r.data.decode()
+          and q("SELECT Full_name FROM users WHERE User_id=%s", (uid,))[0][0] == "Zz Tester")
+
+    # ---------- phone number (optional, private unless switched on) ----------
+    base = {"full_name": "Zz Tester", "role_headline": "Test dev", "bio": "Bio", "skills": "Python",
+            "github_url": "github.com/zz", "linkedin_url": "", "discord_username": "@ZZ_test"}
+    def phone(): return q("SELECT Phone, Show_phone FROM users WHERE User_id=%s", (uid,))[0]
+    def public(): return v.get(f"/u/{U}").data.decode() + v.get(f"/u/{U}/pdf").data.decode()
+    check("phone: starts empty and private", phone() == (None, 0), str(phone()))
+    post(a, "/profile", dict(base, phone="+234 (801) 234-5678"))
+    check("phone: saved tidied, private by default", phone() == ("+2348012345678", 0), str(phone()))
+    check("phone: private -> on no public page", "2348012345678" not in public())
+    check("phone: private -> hidden from the owner's own preview too",
+          "2348012345678" not in a.get(f"/u/{U}").data.decode())
+    post(a, "/profile", dict(base, phone="+2348012345678", show_phone="1"))
+    check("phone: switched on -> call link on the portfolio + number in the PDF",
+          'href="tel:+2348012345678"' in v.get(f"/u/{U}").data.decode()
+          and "+2348012345678" in v.get(f"/u/{U}/pdf").data.decode())
+    meta = " ".join(re.findall(r"<meta[^>]*>", v.get(f"/u/{U}").data.decode()))
+    check("phone: never in link previews", "2348012345678" not in meta)
+    check("phone: Edit Profile shows the number and the tick", 'value="+2348012345678"' in a.get("/profile").data.decode()
+          and re.search(r'name="show_phone"[^>]*checked', a.get("/profile").data.decode()) is not None)
+    for wrong in ("08012345678", "+12", "+234abc5678901", "+1234567890123456", "javascript:alert(1)", "+0123456789"):
+        r = post(a, "/profile", dict(base, phone=wrong, show_phone="1"))
+        check(f"phone: {wrong!r} refused, old number kept", "country code" in r.data.decode()
+              and phone() == ("+2348012345678", 1), str(phone()))
+    post(a, "/profile", dict(base, phone="+2348012345678"))
+    check("phone: box unticked -> private again", phone() == ("+2348012345678", 0) and "2348012345678" not in public())
+    post(a, "/profile", dict(base, phone="", show_phone="1"))
+    check("phone: emptied -> removed, switch off", phone() == (None, 0), str(phone()))
+
+    # ---------- "Show my email on my portfolio" ----------
+    def show_email(): return q("SELECT Show_email FROM users WHERE User_id=%s", (uid,))[0][0]
+    check("email box: starts off, email on no public page", show_email() == 0 and E not in public())
+    check("email box: off -> hidden from the owner's own preview too", E not in a.get(f"/u/{U}").data.decode())
+    post(a, "/profile", dict(base, show_email="1"))
+    h = v.get(f"/u/{U}").data.decode()
+    check("email box: ticked -> email link on the portfolio", show_email() == 1
+          and f'href="mailto:{E}"' in h)
+    check("email box: ticked -> email in the PDF", f'href="mailto:{E}"' in v.get(f"/u/{U}/pdf").data.decode())
+    check("email box: never in link previews", E not in " ".join(re.findall(r"<meta[^>]*>", h)))
+    check("email box: showing the email doesn't show the phone", "tel:" not in h)
+    check("email box: password hash never on the page", "scrypt:" not in h and "pbkdf2:" not in h)
+    h = a.get("/profile").data.decode()
+    check("email box: Edit Profile shows the tick", re.search(r'name="show_email"[^>]*checked', h) is not None)
+    check("email box: username + email boxes stay locked", re.search(r'id="email"[^>]*disabled', h) is not None
+          and re.search(r'id="username"[^>]*disabled', h) is not None)
+    post(a, "/profile", dict(base, email="hacker@example.com", username="zz_hacked", show_email="1"))
+    check("email box: a hand-made form can't change the email or username",
+          q("SELECT Username, Email FROM users WHERE User_id=%s", (uid,))[0] == (U, E))
+    post(a, "/profile", dict(base, phone="+2348012345678", show_phone="1", show_email="1"))
+    h = v.get(f"/u/{U}").data.decode()
+    check("email + phone can both be shown", f"mailto:{E}" in h and "tel:+2348012345678" in h)
+    post(a, "/profile", base)
+    check("email box: unticked -> hidden again", show_email() == 0 and E not in public())
 
     # ---------- CSRF ----------
     r = a.post("/projects/new", data=proj, follow_redirects=True)
@@ -197,6 +477,216 @@ try:
     r = post(a, f"/testimonials/{proof}/delete", {}, page="/testimonials")
     check("owner: delete hidden testimonial", b"Testimonial deleted" in r.data)
 
+    # ---------- verified testimonials (pretend sign-ins, nothing is sent to the real sites) ----------
+    for k in m.OAUTH_PROVIDERS:
+        m.OAUTH_PROVIDERS[k]["client_id"] = "test-id"
+
+    class Reply:
+        def __init__(self, data, code=200): self.data, self.status_code = data, code
+        def json(self): return self.data
+
+    def pretend(person, access="token"):            # what the site answers about who signed in
+        m.requests.post = lambda *args, **kw: Reply({"access_token": access} if access else {"error": "bad"})
+        m.requests.get = lambda *args, **kw: Reply(person)
+
+    def new_link(label):
+        post(a, "/testimonials/request", {"label": label, "project_id": ""}, page="/testimonials")
+        return q("SELECT Token FROM testimonial_requests WHERE User_id=%s AND Label=%s", (uid, label))[0][0]
+
+    def sign_in(client, token, site, **change):
+        there = client.get(f"/t/{token}/verify/{site}").headers["Location"]
+        query = {"code": "code", "state": parse_qs(urlparse(there).query)["state"][0]}
+        query.update(change)
+        return client.get(f"/oauth/callback/{site}", query_string=query, follow_redirects=True).data.decode()
+
+    L1, L2, L3 = new_link("V1"), new_link("V2"), new_link("V3")
+    people = {
+        "github": {"id": 7, "login": "sarahdev", "name": "Sarah Dev", "avatar_url": "https://example.com/a.png",
+                   "html_url": "https://github.com/sarahdev"},
+        "discord": {"id": "80351110224678912", "username": "sarah_dev", "global_name": "Sarah D", "avatar": None},
+        "linkedin": {"sub": "abc", "name": "Sarah Link", "picture": None},
+    }
+    homes = {"github": "github.com", "discord": "discord.com", "linkedin": "www.linkedin.com"}
+    shown = {"github": "@sarahdev", "discord": "@sarah_dev", "linkedin": "Sarah Link"}
+    w2 = m.app.test_client()                        # the person writing
+    h = w2.get(f"/t/{L1}").data.decode()
+    check("verify: all three buttons on the form", all(f"/t/{L1}/verify/{k}" in h for k in homes))
+    for site, host in homes.items():
+        there = urlparse(w2.get(f"/t/{L1}/verify/{site}").headers["Location"])
+        query = parse_qs(there.query)
+        check(f"verify: {site} button goes to {host} with its own callback", there.scheme == "https"
+              and there.netloc == host and query["redirect_uri"][0].endswith(f"/oauth/callback/{site}")
+              and len(query["state"][0]) > 15)
+        pretend(people[site])
+        check(f"verify: {site} sign-in accepted", f"Verified as {shown[site]} via" in sign_in(w2, L1, site))
+    check("verify: unknown site or fake link -> 404", w2.get(f"/t/{L1}/verify/myspace").status_code == 404
+          and w2.get("/t/not-real/verify/github").status_code == 404)
+
+    # attacks
+    bad = m.app.test_client()
+    pretend(people["github"])
+    check("verify: wrong state refused", "Verification failed" in sign_in(bad, L1, "github", state="WRONG"))
+    there = bad.get(f"/t/{L1}/verify/github").headers["Location"]
+    st = parse_qs(urlparse(there).query)["state"][0]
+    bad.get(f"/oauth/callback/github?code=c&state={st}")
+    check("verify: a state can't be used twice", bad.get(f"/oauth/callback/github?code=c&state={st}").status_code == 400)
+    there = bad.get(f"/t/{L1}/verify/github").headers["Location"]
+    st = parse_qs(urlparse(there).query)["state"][0]
+    h = bad.get(f"/oauth/callback/discord?code=c&state={st}", follow_redirects=True).data.decode()
+    check("verify: started with GitHub, answered as Discord -> refused", "Verification failed" in h)
+    try:
+        h = sign_in(bad, L1, "github", state="éé")
+    except Exception as e:
+        h = f"{type(e).__name__}: {e}"
+    check("verify: state with non-English letters refused, no crash", "Verification failed" in h, h[:90])
+    check("verify: cancel keeps the form usable", "Verification cancelled" in sign_in(bad, L1, "github", error="access_denied"))
+    pretend(people["github"], access=None)
+    check("verify: site refuses the code -> friendly message", "verify you right now" in sign_in(bad, L1, "github"))
+    owner_as = {"github": dict(people["github"], login="ZZ"), "discord": dict(people["discord"], username="ZZ_test"),
+                "linkedin": dict(people["linkedin"], name="zz tester")}
+    for site, person in owner_as.items():
+        pretend(person)
+        check(f"verify: owner can't verify as themselves ({site}, any capitals)",
+              "verify as the portfolio owner" in sign_in(m.app.test_client(), L1, site))
+
+    # saving
+    pretend(people["github"])
+    sign_in(w2, L1, "github")
+    check("verify: a sign-in for one link doesn't count on another",
+          "Verified as" not in w2.get(f"/t/{L2}").data.decode())
+    form = {"author_name": "Elon Musk", "author_role": "", "relationship": "Client",
+            "content": "A verified testimonial with enough words."}
+    post(w2, f"/t/{L1}", form)
+    row = q("SELECT Author_name, Verified_via, Verified_id, Verified_handle, Verified_url, Status FROM social_proof "
+            "WHERE User_id=%s AND Content=%s", (uid, form["content"]))
+    check("verify: saves the GitHub name, not the one typed in the form",
+          row == [("Sarah Dev", "github", "7", "sarahdev", "https://github.com/sarahdev", "pending")], str(row))
+    post(w2, f"/t/{L2}", dict(form, author_name="Plain Pat", content="Unverified words, long enough to send."))
+    row = q("SELECT Verified_via, Verified_id, Verified_handle FROM social_proof "
+            "WHERE User_id=%s AND Author_name='Plain Pat'", (uid,))
+    check("verify: the sign-in is used up, so the next one is unverified", row == [(None, None, None)], str(row))
+    sign_in(w2, L3, "github")
+    w2.get(f"/t/{L3}/unverify")
+    check("verify: 'Not you?' removes it", 'name="author_name"' in w2.get(f"/t/{L3}").data.decode())
+    h = a.get("/testimonials").data.decode()
+    check("verify: owner sees the Verified and Not verified tags", "Verified via GitHub" in h and "Not verified" in h)
+    m.requests.post, m.requests.get = real_post, real_get
+
+    # ---------- testimonials verified by email (pretend inbox, nothing is really sent) ----------
+    inbox_list, real_send = [], m.send_email
+    def catch(to, subject, body):
+        inbox_list.append((to, re.search(r"[0-9]{6}", body).group()))
+        return True
+    m.send_email = catch
+    try:
+        def ask(client, token, email):
+            return post(client, f"/t/{token}/email/send", {"email": email}, page=f"/t/{token}").data.decode()
+        def answer(client, token, code):
+            return post(client, f"/t/{token}/email/confirm", {"code": code}, page=f"/t/{token}").data.decode()
+        M1, M2 = new_link("M1"), new_link("M2")
+        wr = m.app.test_client()
+        h = wr.get(f"/t/{M1}").data.decode()
+        check("email verify: box on the form, no code box yet", f'action="/t/{M1}/email/send"' in h and "/email/confirm" not in h)
+        for wrong in ("nope", "a@x.com,b@y.com", "a b@x.com", "a@b"):
+            check(f"email verify: {wrong!r} refused", "valid email" in ask(wr, M1, wrong) and not inbox_list)
+        check("email verify: owner's own email refused (capitals, +tag)", "portfolio owner" in ask(wr, M1, E.upper())
+              and "portfolio owner" in ask(wr, M1, E.replace("@", "+x@")) and not inbox_list)
+        check("email verify: gmail dots and +tags are one inbox", m.inbox("A.b+c@gmail.com") == m.inbox("ab@googlemail.com"))
+        W = U + "_w@example.org"
+        h = ask(wr, M1, W)
+        check("email verify: code sent, code box appears", inbox_list[-1][0] == W and f'action="/t/{M1}/email/confirm"' in h)
+        stored = q("SELECT Code_hash FROM email_codes WHERE Token=%s", (M1,))[0][0]
+        check("email verify: code stored scrambled", inbox_list[-1][1] not in stored)
+        good = inbox_list[-1][1]
+        wrong = "000000" if good != "000000" else "111111"
+        check("email verify: code for one link fails on another", "wrong or has expired" in answer(wr, M2, good))
+        for _ in range(5): h = answer(wr, M1, wrong)
+        check("email verify: 5 wrong tries lock the code", "wrong or has expired" in h and "wrong or has expired" in answer(wr, M1, good))
+        ask(wr, M1, W)
+        older = inbox_list[-1][1]
+        ask(wr, M1, W)
+        check("email verify: a new code cancels the old one", older == inbox_list[-1][1] or "wrong or has expired" in answer(wr, M1, older))
+        sent = len(inbox_list)
+        check("email verify: 4th email in an hour refused", "Too many codes" in ask(wr, M1, W) and len(inbox_list) == sent)
+        check("email verify: …and from another link too", "Too many codes" in ask(wr, M2, W) and len(inbox_list) == sent)
+        h = answer(wr, M1, inbox_list[-1][1])
+        check("email verify: right code accepted, name stays editable", "Verified as " + W in h and 'name="author_name"' in h)
+        check("email verify: code can't be used twice", m.check_code(M1, inbox_list[-1][1]) is None)
+        post(wr, f"/t/{M1}", {"author_name": "Mail Mary", "author_role": "", "relationship": "Client",
+                              "content": "Verified by email, long enough to send."})
+        row = q("SELECT Proof_id, Verified_via, Verified_email, Verified_handle FROM social_proof "
+                "WHERE User_id=%s AND Author_name='Mail Mary'", (uid,))
+        check("email verify: saved with the testimonial", len(row) == 1 and row[0][1:] == ("email", W, None), str(row))
+        h = a.get("/testimonials").data.decode()
+        check("email verify: owner sees the tag and the address", "Verified via email" in h and W in h)
+        post(a, f"/testimonials/{row[0][0]}/status", {"status": "approved"}, page="/testimonials")
+        pages = v.get(f"/u/{U}").data.decode() + v.get(f"/u/{U}/pdf").data.decode()
+        check("email verify: public sees the tag, NEVER the address", "Mail Mary" in pages
+              and "Verified via email" in pages and W not in pages)
+        ask(wr, M2, U + "_x@example.org")
+        c = db(); cur = c.cursor()
+        cur.execute("UPDATE email_codes SET Created_at = NOW() - INTERVAL 16 MINUTE WHERE Token=%s", (M2,)); c.commit(); c.close()
+        check("email verify: code expires after 15 minutes", "wrong or has expired" in answer(wr, M2, inbox_list[-1][1]))
+        before = q("SELECT COUNT(*) FROM email_codes WHERE User_id=%s", (uid,))[0][0]
+        post(a, f"/testimonials/request/{M2}/cancel", {}, page="/testimonials")
+        check("email verify: cancelling a link doesn't reset the limits",
+              q("SELECT COUNT(*) FROM email_codes WHERE User_id=%s", (uid,))[0][0] == before)
+        m.send_email = lambda *x: False
+        check("email verify: sending fails -> friendly message", "couldn't send" in
+              ask(wr, new_link("M3"), U + "_y@example.org").replace("&#39;", "'"))
+        # ---------- "recruiters can contact me" (optional, public only if filled in) ----------
+        def write(token, **fields):
+            data = {"author_name": "Cora Contact", "author_role": "", "relationship": "Colleague",
+                    "content": "A testimonial that is long enough to send."}
+            data.update(fields)
+            return post(m.app.test_client(), f"/t/{token}", data).data.decode()
+        C1, C2, C3, C4 = new_link("C1"), new_link("C2"), new_link("C3"), new_link("C4")
+        check("contact: box on the form, empty by default", 'name="contact_email"' in m.app.test_client().get(f"/t/{C1}").data.decode()
+              and 'name="contact_email" maxlength="255"\n               value=""' in m.app.test_client().get(f"/t/{C1}").data.decode().replace("\r\n", "\n"))
+        h = write(C1, contact_email="not-an-email")
+        check("contact: bad address refused, nothing saved", "valid contact email" in h and
+              q("SELECT COUNT(*) FROM social_proof WHERE User_id=%s AND Author_name='Cora Contact'", (uid,))[0][0] == 0)
+        check("contact: owner's own address refused", "not the portfolio owner" in write(C1, contact_email=E.upper()))
+        CE = U + "_cora@example.net"
+        write(C1, contact_email=CE.upper())
+        write(C2, author_name="Quiet Quinn")
+        rows = dict(q("SELECT Author_name, Contact_email FROM social_proof WHERE User_id=%s "
+                      "AND Author_name IN ('Cora Contact','Quiet Quinn')", (uid,)))
+        check("contact: saved in lowercase; empty stays private (NULL)", rows == {"Cora Contact": CE, "Quiet Quinn": None}, str(rows))
+        h = a.get("/testimonials").data.decode()
+        check("contact: owner sees it on Testimonials", f"may be contacted at {CE}" in h)
+        check("contact: nothing public before approval", CE not in public())
+        for name in ("Cora Contact", "Quiet Quinn"):
+            pid_ = q("SELECT Proof_id FROM social_proof WHERE User_id=%s AND Author_name=%s", (uid, name))[0][0]
+            post(a, f"/testimonials/{pid_}/status", {"status": "approved"}, page="/testimonials")
+        h = v.get(f"/u/{U}").data.decode()
+        check("contact: approved -> ✉ Contact button with a subject", f'href="mailto:{CE}?subject=About%20your%20testimonial%20for%20Zz%20Tester"' in h
+              and "✉ Contact" in h, re.findall(r'mailto:[^"]*', h))
+        check("contact: only for the writer who filled it in", h.count("✉ Contact") == 1)
+        check("contact: in the PDF as text", f"Contact: {CE}" in v.get(f"/u/{U}/pdf").data.decode())
+        check("contact: the PROOF email is still never public", W not in public())
+        T5 = new_link("C5")
+        c = db(); cur = c.cursor()       # this test already used up the 10-codes-an-hour limit
+        cur.execute("DELETE FROM email_codes WHERE User_id=%s", (uid,)); c.commit(); c.close()
+        m.send_email = catch             # the check before this one made sending fail on purpose
+        ask(wr, T5, U + "_proof@example.org")
+        answer(wr, T5, inbox_list[-1][1])
+        h = wr.get(f"/t/{T5}").data.decode().replace("\r\n", "\n")
+        check("contact: email-verified writer gets it pre-filled", f'value="{U}_proof@example.org"' in h)
+    finally:
+        m.send_email = real_send
+
+    # ---------- publish: deleting the LAST project unpublishes ----------
+    check("publish: still live while a project is left", published() == 1)
+    r = post(a, f"/projects/{pid}/delete", {}, page="/projects/new")
+    check("publish: last project deleted -> private again + explained",
+          published() == 0 and "now private" in r.data.decode())
+    check("portfolio: private again -> stranger gets 404", m.app.test_client().get(f"/u/{U}").status_code == 404)
+    check("pdf: private -> stranger gets 404, owner still sees it",
+          m.app.test_client().get(f"/u/{U}/pdf").status_code == 404 and a.get(f"/u/{U}/pdf").status_code == 200)
+    check("portfolio: owner still sees it, with the 'Only you' bar",
+          "Only you can see this" in a.get(f"/u/{U}").data.decode())
+
     # ---------- delete account ----------
     phone = m.app.test_client()          # same account logged in on "another device"
     post(phone, "/login", {"username": U, "password": PW})
@@ -208,7 +698,7 @@ try:
     r = phone.get("/dashboard", follow_redirects=True)
     check("other device: logged out cleanly, no crash", r.status_code == 200 and b"no longer exists" in r.data)
     left = {t: q(f"SELECT COUNT(*) FROM {t} WHERE User_id=%s", (uid,))[0][0]
-            for t in ("users", "projects", "social_proof", "testimonial_requests")}
+            for t in ("users", "projects", "social_proof", "testimonial_requests", "email_codes", "password_resets")}
     left["project_languages"] = q("SELECT COUNT(*) FROM project_languages WHERE Project_id IN (%s,%s)", (pid, pid2))[0][0]
     check("delete account: nothing left in any table", all(v == 0 for v in left.values()), str(left))
 
@@ -217,9 +707,24 @@ try:
     for path, code in [("/", 302), ("/home", 200), ("/login", 200), ("/signup", 200), ("/dashboard", 302)]:
         check(f"public: {path} -> {code}", v.get(path).status_code == code)
 finally:
+    # forget the failed logins this test made, so it can never lock out 127.0.0.1
+    if uid:
+        c = db(); cur = c.cursor()
+        cur.execute("DELETE FROM login_failures WHERE Ip LIKE '10.250.0.%' OR Login_key = %s "
+                    "OR Login_key LIKE 'name:zz\\_%'", (f"user:{uid}",))
+        c.commit(); c.close()
+    m.requests.post, m.requests.get = real_post, real_get
+    for k, v in real_ids.items():
+        m.OAUTH_PROVIDERS[k]["client_id"] = v
     if uid and q("SELECT COUNT(*) FROM users WHERE User_id=%s", (uid,))[0][0]:
         c = db(); cur = c.cursor(); cur.execute("DELETE FROM users WHERE User_id=%s", (uid,)); c.commit(); c.close()
         print("cleanup: removed leftover test account")
+    # in case the "taken email" check ever wrongly created a second account
+    c = db(); cur = c.cursor()
+    cur.execute("DELETE FROM users WHERE Username = %s", ("zz_other_" + U[-6:],))
+    if cur.rowcount:
+        print("cleanup: removed a stray second test account")
+    c.commit(); c.close()
 
 failed = [r for r in results if not r[0]]
 print(f"\n{len(results) - len(failed)} passed, {len(failed)} failed")

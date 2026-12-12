@@ -33,16 +33,33 @@
         <p class="flash {{ category }}">{{ msg }}</p>
       {% endfor %}
     {% endwith %}
+    {% if email_taken %}
+      <p class="flash error">An account with this email may already exist.
+        <a href="/login" class="flash-link">Log in instead →</a>
+        <a href="/forgot" class="flash-link">Forgot your password? →</a></p>
+    {% endif %}
     <form action="/submit_signup" method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label for="username">Username:</label>
-    <input type="text" id="username" name="username" required><br><br>
+    <input type="text" id="username" name="username" required
+           minlength="3" maxlength="30" pattern="[A-Za-z0-9_.]+"
+           title="3–30 characters: letters, numbers, _ and . (no spaces)"
+           value="{{ form.get('username', '') }}">
+    <p class="field-hint">3–30 characters: letters, numbers, _ and . — no spaces.
+      It becomes your portfolio link: /u/<strong>yourname</strong></p>
 
     <label for="email">Email:</label>
-    <input type="email" id="email" name="email" required><br><br>
+    <input type="email" id="email" name="email" required maxlength="255"
+           value="{{ form.get('email', '') }}"><br><br>
 
     <!-- Step 1 button: reveals the password. type="button" so it does NOT submit -->
     <button type="button" id="continueBtn">Continue</button>
+
+    <!-- hidden by signup.js once Continue is clicked -->
+    <div id="loginPrompt">
+        <p>Already have an account ?</p>
+        <button id="Loginlink" type="button" onclick="window.location.href='/login'">Login</button>
+    </div>
 
     <!-- Step 2: hidden until Continue is clicked -->
     <div id="passwordSection" style="display: none;">
@@ -65,5 +82,6 @@
     </form>
 <script src="{{ url_for('static', filename='signup.js') }}"></script>
 <script src="{{ url_for('static', filename='theme.js') }}"></script>
+<script src="{{ url_for('static', filename='password_tools.js') }}"></script>
 </body>
 </html>

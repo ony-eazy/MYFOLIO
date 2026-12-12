@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% if unavailable %}Portfolio not available{% else %}{{ name }}{% if owner.Role_headline %} — {{ owner.Role_headline }}{% endif %}{% endif %} · Myfolio</title>
+    {% if unavailable %}
+    <!-- nothing to preview, and search engines shouldn't list it -->
+    <meta name="robots" content="noindex">
+  {% else %}
+    {% set share_title = name ~ (" — " ~ owner.Role_headline if owner.Role_headline else "") %}
+    {% set share_text = owner.Bio or owner.Role_headline or ("Portfolio of " ~ name ~ " on Myfolio") %}
+    {% set share_url = url_for('portfolio', username=owner.Username, _external=True) %}
+    {% include "_share_meta.html" %}
+    {% if not owner.Is_published %}
+      <!-- the owner previewing a PRIVATE portfolio: never let search engines list it -->
+      <meta name="robots" content="noindex">
+    {% endif %}
+  {% endif %}
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <!-- dashboard_style.css = palette, background, topbar, light mode -->
+  <link rel="stylesheet" href="{{ url_for('static', filename='dashboard_style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='portfolio_style.css') }}">
+</head>
+<body>
+  <!-- public bar: logo + theme button only (visitors aren't logged in) -->
+    {% include "_public_topbar.html" %}
+
+  <main class="portfolio-page">
+  {% if unavailable %}
+    <section class="panel unavailable">
+      <h1>This portfolio isn't available</h1>
+      <p>It may be private, or the link may be wrong.</p>
+      <a href="/home" class="home-link">Go to Myfolio →</a>
+    </section>
+  {% else %}
+
+    {% if is_owner %}
+      <!-- only the owner sees this bar -->
+      <div class="owner-banner {{ 'private' if not owner.Is_published }}">
+        {% if owner.Is_published %}
+          ✅ This is your live portfolio. <a href="/profile">Edit profile</a> · <a href="/dashboard">Dashboard</a>
+        {% else %}
+          👁 Only you can see this — your portfolio is private. <a href="/profile#publish">Publish it →</a>
+        {% endif %}
+      </div>
+    {% endif %}
+
+    <!-- 1. who they are -->
+    <section class="hero">
+      <div class="avatar-initials" aria-hidden="true">{{ initials }}</div>
+      <h1>{{ name }}</h1>
+      {% if owner.Role_headline %}<p class="headline">{{ owner.Role_headline }}</p>{% endif %}
+
+      <div class="social-links">
+        {% if owner.Github_url and owner.Github_url.startswith(('https://', 'http://')) %}
+          <a href="{{ owner.Github_url }}" target="_blank" rel="me noopener noreferrer">GitHub ↗</a>
+        {% endif %}
+        {% if owner.Linkedin_url and owner.Linkedin_url.startswith(('https://', 'http://')) %}
+          <a href="{{ owner.Linkedin_url }}" target="_blank" rel="me noopener noreferrer">LinkedIn ↗</a>
+        {% endif %}
+                {% if owner.Email %}
+          <a href="mailto:{{ owner.Email }}">✉ {{ owner.Email }}</a>
+          
+        {% endif %}
+                        {% if owner.Phone %}
+          <a href="tel:{{ owner.Phone }}">📞 {{ owner.Phone }}</a>
+          <!-- same class as Discord's button, so portfolio.js and the styling already work -->
+          <button type="button" class="discord-copy" data-copy="{{ owner.Phone }}" title="Copy phone number">
+            <span class="copy-label">⧉ Copy</span>
+          </button>
+        {% endif %}
+
+        {% if owner.Discord_username %}
+          <!-- Discord has no profile links, so: copy the username -->
+          <button type="button" class="discord-copy" data-copy="{{ owner.Discord_username }}">
+            Discord: {{ owner.Discord_username }} <span class="copy-label">⧉ Copy</span>
+          </button>
+        {% endif %}
+                <a class="pdf-btn" href="{{ url_for('portfolio_pdf', username=owner.Username) }}" target="_blank">⤓ Save as PDF</a>
+      </div>
+    </section>
+
+    <!-- 2. about -->
+    {% if owner.Bio or skills %}
+      <section class="panel" id="about">
+        <h2>About</h2>
+        {% if owner.Bio %}<p class="bio">{{ owner.Bio }}</p>{% endif %}
+        {% if skills %}
+          <div class="skills">
+            {% for skill in skills %}<span class="skill">{{ skill }}</span>{% endfor %}
+          </div>
+        {% endif %}
+      </section>
+    {% endif %}
+
+    <!-- 3. projects -->
+    <section class="panel" id="projects">
+      <h2>Projects</h2>
+
+      {% if lang_chips|length > 1 %}
+        <div class="chips">
+          <a href="{{ url_for('portfolio', username=owner.Username) }}#projects"
+             class="chip {{ 'active' if not lang }}">All</a>
+          {% for slug in lang_chips %}
+            <a href="{{ url_for('portfolio', username=owner.Username, lang=slug) }}#projects"
+               class="chip {{ 'active' if lang == slug }}">{{ labels.get(slug, slug|capitalize) }}</a>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      <div class="project-grid">
+        {% for p in projects %}
+          {% set detail = url_for('portfolio_project', username=owner.Username, project_id=p.Project_id) %}
+          <article class="project-card">
+            {% if p.Image_url %}<img src="{{ p.Image_url }}" alt="" onerror="this.remove()">{% endif %}
+            <div class="project-body">
+              <div class="lang-badges">
+                {% for slug in langs_by_project.get(p.Project_id, []) %}
+                  <span class="lang-badge">{{ labels.get(slug, slug|capitalize) }}</span>
+                {% endfor %}
+              </div>
+              <h3><a href="{{ detail }}">{{ p.Title }}</a></h3>
+              {% if p.Description %}<p>{{ p.Description|truncate(140) }}</p>{% endif %}
+
+              {% if p.show_stars or p.show_updated %}
+                <div class="repo-stats">
+                  {% if p.show_stars %}<span>⭐ {{ p.Github_stars }}</span>{% endif %}
+                  {% if p.show_updated %}<span>Updated {{ p.Github_pushed_at|timeago }}</span>{% endif %}
+                </div>
+              {% endif %}
+
+              <div class="project-links">
+                <a href="{{ detail }}">Read more →</a>
+                {% if p.Github_url and p.Github_url.startswith(('https://', 'http://')) %}
+                  <a href="{{ p.Github_url }}" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+                {% endif %}
+                {% if p.Project_link and p.Project_link.startswith(('https://', 'http://')) %}
+                  <a href="{{ p.Project_link }}" target="_blank" rel="noopener noreferrer">Live site ↗</a>
+                {% endif %}
+              </div>
+            </div>
+          </article>
+        {% else %}
+          <p class="muted">No projects yet.</p>
+        {% endfor %}
+      </div>
+    </section>
+
+    <!-- 4. testimonials (approved only) -->
+    {% if testimonials %}
+      <section class="panel" id="testimonials">
+        <h2>What people say</h2>
+        <div class="testimonial-list">
+          {% for t in testimonials %}
+            {% include "_quote.html" %}
+          {% endfor %}
+        </div>
+      </section>
+    {% endif %}
+
+  {% endif %}
+  </main>
+
+  {% include "_public_footer.html" %}
+
+  <script src="/static/theme.js"></script>
+  <script src="{{ url_for('static', filename='portfolio.js') }}"></script>
+</body>
+</html>

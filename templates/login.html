@@ -33,19 +33,27 @@
     {% endfor %}
   {% endif %}
 {% endwith %}
-            <label for="username">Username:</label>
-            <input type="text" id="username" name="username" required><br><br>
+            {% if next_page %}
+              <!-- the page to go back to after logging in (checked again by safe_next) -->
+              <input type="hidden" name="next" value="{{ next_page }}">
+            {% endif %}
+            <label for="username">Username or email:</label>
+            <input type="text" id="username" name="username" required autocomplete="username"><br><br>
 
             <label for="password">Password:</label>
-            <input type="password" id="password" name="password" required><br><br>
+            <input type="password" id="password" name="password" required autocomplete="current-password"><br><br>
+
+            <a href="/forgot" class="reset-link">Forgot your password?</a><br><br>
 
             <input type="submit" value="Continue">
     <p>Have not created an account yet ?</p>    
     <button id="signupLink" type="button" onclick="window.location.href='/signup'">Sign Up</button>
+    </form>
     
 
   
       <script src="/static/theme.js"></script>
+      <script src="{{ url_for('static', filename='password_tools.js') }}"></script>
 
   </body>
 </html>

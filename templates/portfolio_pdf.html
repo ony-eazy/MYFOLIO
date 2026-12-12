@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ name }} — Portfolio</title>   <!-- also becomes the PDF's file name -->
+  <meta name="robots" content="noindex">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='portfolio_pdf.css') }}">
+</head>
+<body>
+  <!-- on screen only, never in the PDF -->
+  <div class="pdf-toolbar">
+    <a href="{{ url_for('portfolio', username=owner.Username) }}">← Back to portfolio</a>
+    <button type="button" id="savePdf">⤓ Save as PDF</button>
+  </div>
+
+  {% set hide_about = true %}
+  <main>
+    <header class="pdf-head">
+      <h1>{{ name }}</h1>
+      {% if owner.Role_headline %}<p class="headline">{{ owner.Role_headline }}</p>{% endif %}
+      <ul class="contact">
+        {% if owner.Github_url and owner.Github_url.startswith(('https://', 'http://')) %}
+          <li><strong>GitHub:</strong> <a href="{{ owner.Github_url }}">{{ owner.Github_url }}</a></li>
+        {% endif %}
+        {% if owner.Linkedin_url and owner.Linkedin_url.startswith(('https://', 'http://')) %}
+          <li><strong>LinkedIn:</strong> <a href="{{ owner.Linkedin_url }}">{{ owner.Linkedin_url }}</a></li>
+        {% endif %}
+                {% if owner.Email %}
+          <li><strong>Email:</strong> <a href="mailto:{{ owner.Email }}">{{ owner.Email }}</a></li>
+        {% endif %}
+                {% if owner.Phone %}
+          <li><strong>Phone:</strong> {{ owner.Phone }}</li>
+        {% endif %}
+        {% if owner.Discord_username %}
+          <li><strong>Discord:</strong> {{ owner.Discord_username }}</li>
+        {% endif %}
+      </ul>
+    </header>
+
+    {% if owner.Bio %}
+      <section>
+        <h2>About</h2>
+        <p class="text">{{ owner.Bio }}</p>
+      </section>
+    {% endif %}
+
+    {% if skills %}
+      <section>
+        <h2>Skills</h2>
+        <p>{{ skills|join(" · ") }}</p>
+      </section>
+    {% endif %}
+
+    {% if projects %}
+      <section>
+        <h2>Projects</h2>
+        {% for p in projects %}
+          <article class="project">
+            <h3>{{ p.Title }}</h3>
+            <p class="meta">
+                            {% set bits = [] %}
+              {% for slug in langs_by_project.get(p.Project_id, []) %}{% set _ = bits.append(labels.get(slug, slug|capitalize)) %}{% endfor %}
+              {{ bits|join(", ") }}
+              {% if p.show_stars %}{{ " · " if bits }}⭐ {{ p.Github_stars }}{% endif %}
+              {% if p.show_updated %}{{ " · " if bits or p.show_stars }}Updated {{ p.Github_pushed_at|timeago }}{% endif %}
+            </p>
+            {% if p.Description %}<p class="text">{{ p.Description }}</p>{% endif %}
+            {% if p.Image_url %}<img src="{{ p.Image_url }}" alt="" class="shot" onerror="this.remove()">{% endif %}
+
+            <ul class="contact">
+              {% if p.Github_url and p.Github_url.startswith(('https://', 'http://')) %}
+                <li><strong>Code:</strong> <a href="{{ p.Github_url }}">{{ p.Github_url }}</a></li>
+              {% endif %}
+              {% if p.Project_link and p.Project_link.startswith(('https://', 'http://')) %}
+                <li><strong>Live site:</strong> <a href="{{ p.Project_link }}">{{ p.Project_link }}</a></li>
+              {% endif %}
+            </ul>
+
+            {% if p.Problem %}<h4>The problem</h4><p class="text">{{ p.Problem }}</p>{% endif %}
+            {% if p.Process %}<h4>The process</h4><p class="text">{{ p.Process }}</p>{% endif %}
+            {% if p.tool_list %}<h4>Tools</h4><p>{{ p.tool_list|join(" · ") }}</p>{% endif %}
+            {% if p.Results %}<h4>Results</h4><p class="text">{{ p.Results }}</p>{% endif %}
+
+            {% if quotes_by_project.get(p.Project_id) %}
+              <h4>What people say</h4>
+              {% for t in quotes_by_project.get(p.Project_id) %}
+                {% include "_quote.html" %}
+                {% if t.Contact_email %}<p class="meta">Contact: {{ t.Contact_email }}</p>{% endif %}
+              {% endfor %}
+            {% endif %}
+          </article>
+        {% endfor %}
+      </section>
+    {% endif %}
+
+    {% if quotes_by_project.get(none) %}
+      <section>
+        <h2>Testimonials</h2>
+        {% for t in quotes_by_project.get(none) %}
+          {% include "_quote.html" %}
+          {% if t.Contact_email %}<p class="meta">Contact: {{ t.Contact_email }}</p>{% endif %}
+        {% endfor %}
+      </section>
+    {% endif %}
+  </main>
+
+  {% include "_public_footer.html" %}
+  <script src="{{ url_for('static', filename='portfolio_pdf.js') }}"></script>
+</body>
+</html>

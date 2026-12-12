@@ -21,6 +21,7 @@
       <a href="/testimonials" class="{{ 'active' if request.path == '/testimonials' }}">Testimonials
         {%- if pending_count %} <span class="nav-badge" title="Waiting for your review">{{ pending_count }}</span>{% endif %}</a>
       <a href="/u/{{ session['username'] }}" target="_blank">View portfolio</a>
+            <span class="nav-user">👤 {{ session['username'] }}</span>
       <a href="/logout" id="navLogout">Log Out</a>
       <button type="button" id="themeToggler">🌞</button>
     </nav>

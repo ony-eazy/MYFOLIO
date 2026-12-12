@@ -1,0 +1,16 @@
+{# link-preview tags for LinkedIn, WhatsApp, Discord, X, iMessage…
+   the page sets: share_title, share_text, share_url (and optionally share_type) before including this #}
+{% set share_text = share_text|replace("\r\n", " ")|replace("\n", " ")|truncate(160) %}
+
+<meta name="description" content="{{ share_text }}">
+<link rel="canonical" href="{{ share_url }}">
+
+<meta property="og:type" content="{{ share_type|default('profile') }}">
+<meta property="og:site_name" content="Myfolio">
+<meta property="og:title" content="{{ share_title }}">
+<meta property="og:description" content="{{ share_text }}">
+<meta property="og:url" content="{{ share_url }}">
+
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="{{ share_title }}">
+<meta name="twitter:description" content="{{ share_text }}">
