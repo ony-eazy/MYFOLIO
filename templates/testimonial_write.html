@@ -128,13 +128,12 @@
         <textarea id="content" name="content" rows="6" minlength="20" maxlength="1000" required
                   placeholder="What was it like working with them? What did they do well?">{{ form.get('content', '') }}</textarea>
 
-                          <label for="contact_email">Email recruiters can use to contact you
-          <span class="optional">(optional)</span></label>
+        <label for="contact_email">Let recruiters message you <span class="optional">(optional)</span></label>
         <input type="email" id="contact_email" name="contact_email" maxlength="255"
                value="{{ form.get('contact_email', verified.email if verified and verified.email else '') }}"
                placeholder="you@example.com">
-        <p class="hint-small field-note">Leave empty to stay private. If you fill it in,
-          it's shown on {{ owner_name }}'s portfolio.</p>
+        <p class="hint-small field-note">Your email is never shown. Messages reach you through Myfolio,
+          and people only see your address if you reply. Leave empty to turn messages off.</p>
 
         <button type="submit" id="saveBtn">Send testimonial</button>
         <p class="hint-small">Your name, role and words may be shown publicly on their portfolio.

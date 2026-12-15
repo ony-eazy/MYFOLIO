@@ -20,8 +20,8 @@
         {% if t.Project_title and not hide_about %}
           <a class="about-tag" href="{{ url_for('portfolio_project', username=owner.Username, project_id=t.Project_id) }}">About: {{ t.Project_title }}</a>
         {% endif %}
-                {% if t.Contact_email %}
-          <a class="about-tag" href="mailto:{{ t.Contact_email }}?subject={{ ('About your testimonial for ' ~ (owner.Full_name or owner.Username))|urlencode }}">✉ Contact</a>
+        {% if t.Can_message %}
+          <a class="about-tag" href="{{ url_for('portfolio_message', username=owner.Username, proof_id=t.Proof_id) }}">✉ Message</a>
         {% endif %}
       </div>
     </div>

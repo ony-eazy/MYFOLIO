@@ -26,13 +26,11 @@
         <h1>Login</h1>
         <form action="/login" method="post">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          {% with messages = get_flashed_messages() %}
-  {% if messages %}
-    {% for msg in messages %}
-      <p class="error-msg">{{ msg }}</p>
-    {% endfor %}
-  {% endif %}
-{% endwith %}
+                    {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, msg in messages %}
+              <p class="error-msg {{ category }}">{{ msg }}</p>
+            {% endfor %}
+          {% endwith %}
             {% if next_page %}
               <!-- the page to go back to after logging in (checked again by safe_next) -->
               <input type="hidden" name="next" value="{{ next_page }}">

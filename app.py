@@ -4,6 +4,7 @@ import hashlib
 import smtplib
 import ssl
 from email.message import EmailMessage
+from email.utils import formataddr
 import requests
 import os
 import re
@@ -39,17 +40,21 @@ def inbox(email):
 
 # sends one email. No MAIL_SERVER in .env → prints it in the terminal instead
 # returns True if it was sent
-def send_email(to, subject, body):
+def send_email(to, subject, body, reply_to=None, html=None):
     server = os.getenv("MAIL_SERVER")
     if not server:
-        print(f"\n[DEV MAIL] To: {to}\nSubject: {subject}\n\n{body}\n", flush=True)
+        print(f"\n[DEV MAIL] To: {to}\nReply-To: {reply_to}\nSubject: {subject}\n\n{body}\n", flush=True)
         return True
 
     message = EmailMessage()
     message["Subject"] = subject
-    message["From"] = os.getenv("MAIL_USERNAME")
+    message["From"] = formataddr(("Myfolio", os.getenv("MAIL_USERNAME")))   # shows as "Myfolio"
     message["To"] = to
+    if reply_to:
+        message["Reply-To"] = reply_to
     message.set_content(body)
+    if html:
+        message.add_alternative(html, subtype="html")   # the styled version; body stays as the fallback
     try:
         with smtplib.SMTP(server, int(os.getenv("MAIL_PORT", "587")), timeout=10) as smtp:
             smtp.starttls(context=ssl.create_default_context())     # encrypt before logging in
@@ -260,20 +265,30 @@ def drop_deleted_accounts():
 
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT 1 FROM users WHERE User_id = %s", (session["user_id"],))
-    exists = cursor.fetchone() is not None
+    cursor.execute("SELECT Username, Session_version FROM users WHERE User_id = %s",
+                   (session["user_id"],))
+    row = cursor.fetchone()
     cursor.close()
     conn.close()
 
-    if not exists:
+    if row is None:
         session.clear()
         flash("That account no longer exists. Please log in.", "error")
         return redirect(url_for("login"))
 
+    # "log out everywhere" happened after this browser logged in → this login no longer counts
+    if session.get("version") != row[1]:
+        session.clear()
+        flash("You've been logged out. Please log in again.", "info")
+        return redirect(url_for("login"))
+
+    if session.get("username") != row[0]:
+        session["username"] = row[0]        # renamed on another device
+
 # sends a logged-out visitor to the login page, remembering the page they wanted
 # (only for normal page visits — after a form submit there's no page to go back to)
 def login_redirect():
-    flash("Please log in first.")
+    flash("Please log in first.", "info")
     next_page = request.full_path.rstrip("?") if request.method == "GET" else None
     return redirect(url_for("login", next=next_page))
 
@@ -352,6 +367,7 @@ def submit_signup():
     session.clear()
     session["user_id"] = new_user_id
     session["username"] = username
+    session["version"] = 0              # a new account starts at 0
     session["new_user"] = True
     return redirect(url_for("dashboard"))
 
@@ -463,11 +479,13 @@ def forgot_password():
                 cursor.execute("DELETE FROM password_resets WHERE Created_at < NOW() - INTERVAL 1 DAY")
                 conn.commit()
                 link = url_for("reset_password", token=token, _external=True)
-                send_email(email, "Reset your Myfolio password",
+                send_email(email, "Your Myfolio password reset link",
                            f"Hi {username},\n\n"
-                           f"Someone asked to reset your Myfolio password. To choose a new one, "
-                           f"open this link within {RESET_MINUTES} minutes:\n\n{link}\n\n"
-                           "If it wasn't you, ignore this email. Your password won't change.")
+                           "No worries, it happens to everyone!\n\n"
+                           f"Click the link below to choose a new password. It works for {RESET_MINUTES} minutes:\n\n"
+                           f"{link}\n\n"
+                           "Didn't ask for this? You can safely ignore this email; your password won't change.\n\n"
+                           "The Myfolio team")
         cursor.close()
         conn.close()
         # the SAME answer either way, so this page can't reveal who has an account
@@ -505,8 +523,12 @@ def reset_password(token):
             conn.close()
             return render_template("password_reset.html", state="invalid"), 404
 
-        cursor.execute("UPDATE users SET Password_hash = %s WHERE User_id = %s",
-                       (generate_password_hash(password), reset["User_id"]))
+                # new password + a new login version → every device logged in with the old one is logged out
+        cursor.execute(
+            "UPDATE users SET Password_hash = %s, Session_version = Session_version + 1 "
+            "WHERE User_id = %s",
+            (generate_password_hash(password), reset["User_id"])
+        )
         # any other reset links for this account stop working too
         cursor.execute("UPDATE password_resets SET Used_at = NOW() WHERE User_id = %s AND Used_at IS NULL",
                        (reset["User_id"],))
@@ -517,7 +539,7 @@ def reset_password(token):
         conn.close()
 
         session.clear()
-        flash("Your password has been changed. You can log in now.")
+        flash("Your password has been changed. You can log in now.", "success")
         return redirect(url_for("login"))
 
     return render_template("password_reset.html", state="form", username=reset["Username"])
@@ -551,7 +573,7 @@ def login():
 
         # checked BEFORE the password, so the right password can't sneak through a lock
         if login_locked(key, ip):
-            flash(f"Too many failed attempts. Please wait {LOCK_MINUTES} minutes and try again.")
+            flash(f"Too many failed attempts. Please wait {LOCK_MINUTES} minutes and try again.", "error")
             return redirect(url_for("login", next=next_page))
 
         if user and user["Password_hash"] and check_password_hash(user["Password_hash"], password):
@@ -560,11 +582,12 @@ def login():
             # remember who logged in
             session["user_id"] = user["User_id"]
             session["username"] = user["Username"]
+            session["version"] = user["Session_version"]
             return redirect(next_page or url_for("dashboard"))
 
         record_login_failure(key, ip)
         # same message whatever was wrong, so strangers can't test which accounts exist
-        flash("Invalid username or password.")
+        flash("Invalid username or password.", "error")
         return redirect(url_for("login", next=next_page))
     # A6: already logged in → no need for the login form
     if "user_id" in session:
@@ -844,87 +867,114 @@ def publish_missing(user, project_count):
         missing.append(("Add at least one project", "/projects/new"))
     return missing
 
+# the rules for a username and email (same as signup; the email must be one we can send to)
+def account_errors(username, email):
+    errors = []
+    if not re.fullmatch(r"[A-Za-z0-9_.]{3,30}", username):
+        errors.append("Usernames are 3–30 characters: letters, numbers, _ and . (no spaces).")
+    if not valid_email(email):
+        errors.append("Please enter a valid email address.")
+    return errors
+
 # shows the logged-in user's profile AND saves it when the form is submitted
 @app.route("/profile", methods=["GET", "POST"])
 def profile():
-    # 1. guard: only logged-in users
     if "user_id" not in session:
         return login_redirect()
 
     conn = get_db()
     cursor = conn.cursor(dictionary=True)
+    cursor.execute("SELECT * FROM users WHERE User_id = %s", (session["user_id"],))
+    user = cursor.fetchone()
+    cursor.execute("SELECT COUNT(*) AS total FROM projects WHERE User_id = %s", (session["user_id"],))
+    missing = publish_missing(user, cursor.fetchone()["total"])
 
-    # 2. the form was submitted → save the changes
-    if request.method == "POST":
-        full_name = request.form["full_name"].strip()
-        # optional fields: an empty box becomes None, so the database stores NULL
-        role_headline = request.form["role_headline"].strip() or None
-        bio = request.form["bio"].strip() or None
-        skills = request.form["skills"].strip() or None
+    # normal visit → show what's saved
+    if request.method == "GET":
+        cursor.close()
+        conn.close()
+        return render_template("profile.html", user=user, missing=missing)
 
-        # links: tidied and checked by clean_link()
-        github_url, github_error = clean_link(request.form["github_url"], "github.com")
-        linkedin_url, linkedin_error = clean_link(request.form["linkedin_url"], "linkedin.com")
+    # the form was submitted → read it
+    username = request.form.get("username", user["Username"]).strip()
+    email = request.form.get("email", user["Email"]).strip().lower()
+    full_name = request.form["full_name"].strip()
+    # optional fields: an empty box becomes None, so the database stores NULL
+    role_headline = request.form["role_headline"].strip() or None
+    bio = request.form["bio"].strip() or None
+    skills = request.form["skills"].strip() or None
 
-        # Discord: a username, not a link — drop a leading @ and store it in lowercase
-        discord_username = request.form["discord_username"].strip().lstrip("@").lower() or None
+    # links: tidied and checked by clean_link()
+    github_url, github_error = clean_link(request.form["github_url"], "github.com")
+    linkedin_url, linkedin_error = clean_link(request.form["linkedin_url"], "linkedin.com")
 
-        # phone: optional, and only public if they tick the box
-        phone, phone_error = clean_phone(request.form.get("phone", ""))
-        show_phone = 1 if phone and request.form.get("show_phone") else 0
-        show_email = 1 if request.form.get("show_email") else 0
+    # Discord: a username, not a link — drop a leading @ and store it in lowercase
+    discord_username = request.form["discord_username"].strip().lstrip("@").lower() or None
 
-        # collect every problem so the user sees them all at once
-        errors = []
-        if not full_name:
-            errors.append("Full name can't be empty.")
-        elif len(full_name) > 100:
-            errors.append("Your full name is too long (100 characters max).")
-        if bio and len(bio) > 1000:
-            errors.append("Your bio is too long — please keep it under 1000 characters.")
+    # phone and email are only public if they tick the box
+    phone, phone_error = clean_phone(request.form.get("phone", ""))
+    show_phone = 1 if phone and request.form.get("show_phone") else 0
+    show_email = 1 if request.form.get("show_email") else 0
 
-        if github_error:
-            errors.append(github_error)
-        if linkedin_error:
-            errors.append(linkedin_error)
-        if discord_username and not re.fullmatch(r"[a-z0-9_.]{2,32}", discord_username):
-            errors.append("Discord usernames are 2–32 characters: letters, numbers, _ and .")
-        if phone_error:
-            errors.append(phone_error)
+    # collect every problem so the user sees them all at once
+    errors = []
+    changing_login = username != user["Username"] or email != user["Email"].lower()
+    if changing_login:
+        errors += account_errors(username, email)
+        if not check_password_hash(user["Password_hash"] or "", request.form.get("current_password", "")):
+            errors.append("Enter your current password to change your username or email.")
+    if not full_name:
+        errors.append("Full name can't be empty.")
+    elif len(full_name) > 100:
+        errors.append("Your full name is too long (100 characters max).")
+    if bio and len(bio) > 1000:
+        errors.append("Your bio is too long — please keep it under 1000 characters.")
+    if github_error:
+        errors.append(github_error)
+    if linkedin_error:
+        errors.append(linkedin_error)
+    if discord_username and not re.fullmatch(r"[a-z0-9_.]{2,32}", discord_username):
+        errors.append("Discord usernames are 2–32 characters: letters, numbers, _ and .")
+    if phone_error:
+        errors.append(phone_error)
 
-        if errors:
-            for error in errors:
-                flash(error, "error")
-        else:
+    if not errors:
+        try:
             cursor.execute(
-                "UPDATE users SET Full_name = %s, Role_headline = %s, Bio = %s, Skills = %s, "
+                "UPDATE users SET Username = %s, Email = %s, "
+                "Full_name = %s, Role_headline = %s, Bio = %s, Skills = %s, "
                 "Github_url = %s, Linkedin_url = %s, Discord_username = %s, "
                 "Phone = %s, Show_phone = %s, Show_email = %s "
-                
                 "WHERE User_id = %s",
-                (full_name, role_headline, bio, skills,
+                (username, email, full_name, role_headline, bio, skills,
                  github_url, linkedin_url, discord_username,
                  phone, show_phone, show_email, session["user_id"])
             )
             conn.commit()
-            flash("Profile updated!", "success")
-
-        cursor.close()
-        conn.close()
-        # send them back to the page as a normal visit (see explanation below)
-        return redirect(url_for("profile"))
-
-    # 3. normal visit → look up this user's row and show the form
-    cursor.execute("SELECT * FROM users WHERE User_id = %s", (session["user_id"],))
-    user = cursor.fetchone()
-    cursor.execute("SELECT COUNT(*) AS total FROM projects WHERE User_id = %s", (session["user_id"],))
-    project_count = cursor.fetchone()["total"]
+        except mysql.connector.IntegrityError as err:
+            # the UNIQUE rule refused it: someone else already has that username or email
+            conn.rollback()
+            taken = "email" if "Email_UNIQUE" in str(err) else "username"
+            errors.append(f"That {taken} is already taken.")
     cursor.close()
     conn.close()
 
-    return render_template("profile.html", user=user,
-                           missing=publish_missing(user, project_count))
+    if errors:
+        for error in errors:
+            flash(error, "error")
+        # show the form again WITH what they typed, so nothing is lost
+        user.update(
+            Username=username, Email=email, Full_name=full_name, Role_headline=role_headline,
+            Bio=bio, Skills=skills, Github_url=request.form["github_url"],
+            Linkedin_url=request.form["linkedin_url"], Discord_username=request.form["discord_username"],
+            Phone=request.form.get("phone", ""),
+            Show_phone=1 if request.form.get("show_phone") else 0, Show_email=show_email
+        )
+        return render_template("profile.html", user=user, missing=missing), 400
 
+    session["username"] = username          # the topbar's name and "View portfolio" use this
+    flash("Profile updated!", "success")
+    return redirect(url_for("profile"))
 # turns the public portfolio on or off
 @app.route("/profile/publish", methods=["POST"])
 def publish_profile():
@@ -1596,7 +1646,7 @@ def portfolio(username):
     # APPROVED testimonials only — verified ones first, then newest first
     cursor.execute(
         "SELECT s.Content, s.Author_name, s.Author_role, s.Relationship, s.Project_id, "
-        "s.Verified_via, s.Verified_handle, s.Verified_url, s.Image_url, s.Contact_email, "
+        "s.Verified_via, s.Verified_handle, s.Verified_url, s.Image_url, s.Proof_id, (s.Contact_email IS NOT NULL) AS Can_message,"
         "p.Title AS Project_title "
         "FROM social_proof s "
         "LEFT JOIN projects p ON p.Project_id = s.Project_id "
@@ -1674,7 +1724,8 @@ def portfolio_project(username, project_id):
     # approved testimonials about THIS project — verified first
     cursor.execute(
         "SELECT s.Content, s.Author_name, s.Author_role, s.Relationship, s.Project_id, "
-        "s.Verified_via, s.Verified_handle, s.Verified_url, s.Image_url, s.Contact_email, "
+        "s.Verified_via, s.Verified_handle, s.Verified_url, s.Image_url, "
+        "s.Proof_id, (s.Contact_email IS NOT NULL) AS Can_message, "
         "p.Title AS Project_title "
         "FROM social_proof s "
         "LEFT JOIN projects p ON p.Project_id = s.Project_id "
@@ -1735,7 +1786,8 @@ def portfolio_pdf(username):
     # approved only, verified first
     cursor.execute(
         "SELECT s.Content, s.Author_name, s.Author_role, s.Relationship, s.Project_id, "
-        "s.Verified_via, s.Verified_handle, s.Verified_url, s.Image_url, s.Contact_email "
+        "s.Verified_via, s.Verified_handle, s.Verified_url, s.Image_url, "
+        "s.Proof_id, (s.Contact_email IS NOT NULL) AS Can_message "
         "FROM social_proof s "
         "WHERE s.User_id = %s AND s.Type = 'testimonial' AND s.Status = 'approved' "
         "ORDER BY (s.Verified_via IS NULL), s.Created_at DESC",
@@ -1758,6 +1810,115 @@ def portfolio_pdf(username):
         quotes_by_project=quotes_by_project, labels=dict(LANGUAGES),
         provider_labels=VERIFY_LABELS,
     )
+
+MESSAGES_PER_IP = 5        # an hour, from one computer
+MESSAGES_PER_QUOTE = 10    # a day, to one testimonial writer
+
+
+# a recruiter messages a testimonial writer; the writer's address stays hidden
+@app.route("/u/<username>/message/<int:proof_id>", methods=["GET", "POST"])
+def portfolio_message(username, proof_id):
+    conn = get_db()
+    cursor = conn.cursor(dictionary=True)
+    owner, is_owner = find_visible_owner(cursor, username)
+    if owner is None:
+        cursor.close()
+        conn.close()
+        return render_template("portfolio.html", unavailable=True), 404
+
+    # an APPROVED testimonial on THIS portfolio, whose writer said yes to messages
+    cursor.execute(
+        "SELECT s.Author_name, s.Contact_email, p.Title AS Project_title "
+        "FROM social_proof s LEFT JOIN projects p ON p.Project_id = s.Project_id "
+        "WHERE s.Proof_id = %s AND s.User_id = %s AND s.Type = 'testimonial' "
+        "AND s.Status = 'approved' AND s.Contact_email IS NOT NULL",
+        (proof_id, owner["User_id"])
+    )
+    quote = cursor.fetchone()
+    name = owner["Full_name"] or owner["Username"]
+    if quote is None:
+        cursor.close()
+        conn.close()
+        return render_template("portfolio_message.html", state="unavailable",
+                               owner=owner, name=name), 404
+
+    page = dict(owner=owner, name=name, writer=quote["Author_name"], project=quote["Project_title"])
+
+    if request.method == "POST":
+        sender = request.form.get("sender_name", "").strip()
+        sender_email = request.form.get("sender_email", "").strip().lower()
+        text = request.form.get("message", "").strip()
+        ip = request.remote_addr or "unknown"
+
+        # the trap box: people never see it, bots fill it in → pretend it worked
+        if request.form.get("website"):
+            cursor.close()
+            conn.close()
+            return render_template("portfolio_message.html", state="sent", **page)
+
+        errors = []
+        if not sender or len(sender) > 100:
+            errors.append("Please add your name (100 characters max).")
+        if not valid_email(sender_email):
+            errors.append("Please enter a valid email, so they can reply to you.")
+        if len(text) < 20:
+            errors.append("Please write a little more (20+ characters).")
+        elif len(text) > 2000:
+            errors.append("Please keep it under 2000 characters.")
+
+        if not errors:
+            cursor.execute(
+                "SELECT SUM(Ip = %s AND Created_at > NOW() - INTERVAL 1 HOUR), "
+                "SUM(Proof_id = %s) FROM contact_messages WHERE Created_at > NOW() - INTERVAL 1 DAY",
+                (ip, proof_id)
+            )
+            row = cursor.fetchone()
+            per_ip, per_quote = [int(n or 0) for n in row.values()]
+            if per_ip >= MESSAGES_PER_IP or per_quote >= MESSAGES_PER_QUOTE:
+                errors.append("Too many messages have been sent. Please try again later.")
+
+        if errors:
+            cursor.close()
+            conn.close()
+            for error in errors:
+                flash(error, "error")
+            return render_template("portfolio_message.html", state="form", form=request.form, **page), 400
+
+        about = f" (about {quote['Project_title']})" if quote["Project_title"] else ""
+        sent = send_email(
+            quote["Contact_email"],
+            f"A message about your testimonial for {name}",
+            # plain-text version: for email programs that don't show the styled one
+            f"{sender} sent you a message through Myfolio about the testimonial "
+            f"you wrote for {name}{about}:\n\n"
+            "----------------------------------------\n"
+            f"{text}\n"
+            "----------------------------------------\n\n"
+            f"To answer, just reply to this email: it goes straight to {sender_email}.\n\n"
+            "Your email address hasn't been shared with them, and only will be if you reply. "
+            f"You're getting this because you allowed messages when you wrote the testimonial. "
+            f"To stop them, ask {name} to hide it.",
+            reply_to=sender_email,
+            html=render_template("email_message.html", sender=sender, sender_email=sender_email,
+                                 text=text, name=name, project=quote["Project_title"]),
+        )
+        if not sent:
+            cursor.close()
+            conn.close()
+            flash("We couldn't send your message right now. Please try again later.", "error")
+            return render_template("portfolio_message.html", state="form", form=request.form, **page), 503
+
+        # only WHEN and FROM WHERE are kept — never the message itself
+        cursor.execute("INSERT INTO contact_messages (Proof_id, Ip) VALUES (%s, %s)", (proof_id, ip))
+        cursor.execute("DELETE FROM contact_messages WHERE Created_at < NOW() - INTERVAL 2 DAY")
+        conn.commit()
+        cursor.close()
+        conn.close()
+        return render_template("portfolio_message.html", state="sent", **page)
+
+    cursor.close()
+    conn.close()
+    return render_template("portfolio_message.html", state="form", form={}, **page)
 
 # step 1: send the testimonial writer to GitHub (or Discord / LinkedIn later)
 @app.route("/t/<token>/verify/<provider>")
@@ -1878,6 +2039,25 @@ def unverify(token):
     session.pop("verified", None)
     return redirect(url_for("write_testimonial", token=token))
 
+# "Log out of all other devices" — this one stays logged in
+@app.route("/account/logout-everywhere", methods=["POST"])
+def logout_everywhere():
+    if "user_id" not in session:
+        return login_redirect()
+
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE users SET Session_version = Session_version + 1 WHERE User_id = %s",
+                   (session["user_id"],))
+    cursor.execute("SELECT Session_version FROM users WHERE User_id = %s", (session["user_id"],))
+    session["version"] = cursor.fetchone()[0]   # THIS browser gets the new number, so it stays in
+    conn.commit()
+    cursor.close()
+    conn.close()
+
+    flash("You've been logged out of all other devices.", "success")
+    return redirect(url_for("profile"))
+
 # confirm page + the actual delete — needs your password
 @app.route("/account/delete", methods=["GET", "POST"])
 def delete_account():
@@ -1905,7 +2085,7 @@ def delete_account():
         conn.close()
 
         session.clear()
-        flash("Your account and everything in it has been deleted.")
+        flash("Your account and everything in it has been deleted.", "success")
         return redirect(url_for("login"))
 
     return render_template("delete_account.html")
@@ -1913,7 +2093,7 @@ def delete_account():
 @app.route("/logout")
 def logout():
     session.clear()
-    flash("You have been logged out.")
+    flash("You have been logged out.", "success")
     return redirect(url_for("login"))
 
 # runs when a form is sent without a valid token (e.g. the page was open too long)

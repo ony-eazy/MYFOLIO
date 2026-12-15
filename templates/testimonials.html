@@ -89,7 +89,7 @@
             <p class="author">— {{ t.Author_name }}{% if t.Author_role %}, {{ t.Author_role }}{% endif %}
               {% if t.Relationship %}<span class="muted">({{ t.Relationship }})</span>{% endif %}
               {% if t.Verified_email %}<span class="muted">· {{ t.Verified_email }} (only you see this)</span>{% endif %}
-              {% if t.Contact_email %}<span class="muted">· may be contacted at {{ t.Contact_email }}</span>{% endif %}
+              {% if t.Contact_email %}<span class="muted">· recruiters can message them ({{ t.Contact_email }})</span>{% endif %}
               {% if t.Verified_handle %}
                 ·
                 {% if t.Verified_url and t.Verified_url.startswith('https://') %}

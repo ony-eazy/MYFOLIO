@@ -471,3 +471,59 @@ body.light-mode {
   border-color: var(--candle);
   color: var(--candle);
 }
+
+/* ---------- message a testimonial writer ---------- */
+.message-panel h1 {
+  font-family: "Fraunces", Georgia, serif;
+  margin: 0 0 0.6rem;
+}
+
+.message-form label {
+  display: block;
+  margin: 1rem 0 0.3rem;
+  color: var(--mist);
+  font-size: 0.9rem;
+}
+
+.message-form input,
+.message-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.6rem;
+  border: 1px solid var(--mist);
+  border-radius: 6px;
+  background-color: var(--dusk);
+  color: var(--moonlight);
+  font: inherit;
+}
+
+.message-form input:focus,
+.message-form textarea:focus {
+  outline: none;
+  border-color: var(--candle);
+}
+
+/* the spam-bot trap: off-screen, never seen */
+.trap {
+  position: absolute;
+  left: -9999px;
+}
+
+.send-btn {
+  margin-top: 1.2rem;
+  padding: 0.7rem 1.4rem;
+  border: none;
+  border-radius: 8px;
+  background-color: var(--candle);
+  color: var(--dusk);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.send-btn:hover {
+  background-color: var(--candle-dim);
+}
+
+.message-panel .flash.error {
+  color: #e06b6b;
+}

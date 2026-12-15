@@ -237,6 +237,26 @@ try:
     finally:
         m.send_email = real_mail
 
+    # ---------- log out everywhere ----------
+    # the resets above logged out EVERY device of this account, including the main test browser
+    h = a.get("/dashboard", follow_redirects=True).data.decode()
+    check("logout-all: a password reset logged out the other browser too",
+          "logged out. Please log in again" in h and "Welcome back" not in h)
+    post(a, "/login", {"username": U, "password": PW})
+    check("logout-all: logging in again works", "Welcome back" in a.get("/dashboard").data.decode())
+    laptop, library = from_ip("10.250.0.10"), from_ip("10.250.0.11")
+    try_login(laptop, U, PW)
+    try_login(library, U, PW)
+    r = laptop.post("/account/logout-everywhere")
+    check("logout-all: refused without the CSRF token", "Welcome back" in library.get("/dashboard").data.decode())
+    r = post(laptop, "/account/logout-everywhere", {}, page="/profile")
+    check("logout-all: the device that clicked stays logged in", "logged out of all other devices" in r.data.decode()
+          and "Welcome back" in laptop.get("/dashboard").data.decode())
+    check("logout-all: every other device is logged out", "Welcome back" not in library.get("/dashboard", follow_redirects=True).data.decode()
+          and "Welcome back" not in a.get("/dashboard", follow_redirects=True).data.decode())
+    check("logout-all: Edit Profile has the button", 'action="/account/logout-everywhere"' in laptop.get("/profile").data.decode())
+    post(a, "/login", {"username": U, "password": PW})    # the main test browser, back in for the rest
+
     # ---------- publish: before the minimum is met ----------
     def published(): return q("SELECT Is_published FROM users WHERE User_id=%s", (uid,))[0][0]
     r = a.get("/profile")
@@ -398,11 +418,51 @@ try:
     check("email box: password hash never on the page", "scrypt:" not in h and "pbkdf2:" not in h)
     h = a.get("/profile").data.decode()
     check("email box: Edit Profile shows the tick", re.search(r'name="show_email"[^>]*checked', h) is not None)
-    check("email box: username + email boxes stay locked", re.search(r'id="email"[^>]*disabled', h) is not None
-          and re.search(r'id="username"[^>]*disabled', h) is not None)
-    post(a, "/profile", dict(base, email="hacker@example.com", username="zz_hacked", show_email="1"))
-    check("email box: a hand-made form can't change the email or username",
-          q("SELECT Username, Email FROM users WHERE User_id=%s", (uid,))[0] == (U, E))
+
+    # ---------- changing your username / email on Edit Profile ----------
+    def login_row(): return q("SELECT Username, Email, Full_name FROM users WHERE User_id=%s", (uid,))[0]
+    h = a.get("/profile").data.decode()
+    check("rename: username + email boxes are editable and filled in",
+          re.search(r'id="username" name="username" value="' + U, h) is not None
+          and re.search(r'id="email" name="email" value="' + re.escape(E), h) is not None
+          and 'name="current_password"' in h)
+    U2, E2 = U + "n", "new_" + E
+    r = post(a, "/profile", dict(base, username=U2, email=E2, full_name="Kept Name", show_email="1"))
+    h = r.data.decode()
+    check("rename: no current password -> refused, nothing saved", r.status_code == 400
+          and "current password" in h and login_row() == (U, E, "Zz Tester"))
+    check("rename: after a mistake, what they typed is kept", 'value="Kept Name"' in h and f'value="{U2}"' in h)
+    check("rename: the live link still shows the SAVED name", f"/u/{U2}" not in h.split('id="publish"')[1])
+    r = post(a, "/profile", dict(base, username=U2, email=E2, current_password="Wrong1!x"))
+    check("rename: wrong current password -> refused", "current password" in r.data.decode() and login_row()[0] == U)
+    for bad_u, bad_e in (("bad name", E2), (U2, "a@x.com,b@y.com"), ("x", E2)):
+        r = post(a, "/profile", dict(base, username=bad_u, email=bad_e, current_password=PW))
+        check(f"rename: {bad_u!r} / {bad_e!r} refused", r.status_code == 400 and login_row()[0] == U)
+    OTHER = "zz_other_" + U[-6:]
+    c = db(); cur = c.cursor()
+    cur.execute("INSERT INTO users (Username, Email, Password_hash) VALUES (%s, %s, 'x')", (OTHER, OTHER + "@example.com"))
+    c.commit(); c.close()
+    r = post(a, "/profile", dict(base, username=OTHER.upper(), current_password=PW))
+    check("rename: someone else's username (any capitals) -> 'already taken'", "username is already taken" in r.data.decode()
+          and login_row()[0] == U)
+    r = post(a, "/profile", dict(base, email=OTHER + "@example.com", current_password=PW))
+    check("rename: someone else's email -> 'already taken'", "email is already taken" in r.data.decode() and login_row()[1] == E)
+    post(a, "/profile", dict(base, email=E.upper()))
+    check("rename: same email in capitals isn't a change (no password needed)", login_row()[1] == E)
+    tablet = from_ip("10.250.0.8")
+    try_login(tablet, U, PW)                        # the same account logged in on another device
+    r = post(a, "/profile", dict(base, username=U2, email=E2.upper(), current_password=PW))
+    check("rename: with the password -> saved (email in lowercase)", login_row()[:2] == (U2, E2))
+    h = a.get("/dashboard").data.decode()
+    check("rename: top bar shows the new name", f"👤 {U2}" in h and f'href="/u/{U2}"' in h)
+    check("rename: other device updates on its next click", f"👤 {U2}" in tablet.get("/projects").data.decode())
+    check("rename: portfolio moves to the new address", v.get(f"/u/{U2}").status_code == 200
+          and v.get(f"/u/{U}").status_code == 404)
+    fresh = from_ip("10.250.0.9")
+    check("rename: old username can't log in", "Invalid username or password" in try_login(fresh, U, PW))
+    check("rename: new email logs in", "Welcome back" in try_login(fresh, E2, PW))
+    post(a, "/profile", dict(base, username=U, email=E, current_password=PW))
+    check("rename: changed back for the rest of the test", login_row()[:2] == (U, E))
     post(a, "/profile", dict(base, phone="+2348012345678", show_phone="1", show_email="1"))
     h = v.get(f"/u/{U}").data.decode()
     check("email + phone can both be shown", f"mailto:{E}" in h and "tel:+2348012345678" in h)
@@ -634,7 +694,7 @@ try:
         m.send_email = lambda *x: False
         check("email verify: sending fails -> friendly message", "couldn't send" in
               ask(wr, new_link("M3"), U + "_y@example.org").replace("&#39;", "'"))
-        # ---------- "recruiters can contact me" (optional, public only if filled in) ----------
+        # ---------- "let recruiters message you" (optional; the address is NEVER public) ----------
         def write(token, **fields):
             data = {"author_name": "Cora Contact", "author_role": "", "relationship": "Colleague",
                     "content": "A testimonial that is long enough to send."}
@@ -654,16 +714,73 @@ try:
                       "AND Author_name IN ('Cora Contact','Quiet Quinn')", (uid,)))
         check("contact: saved in lowercase; empty stays private (NULL)", rows == {"Cora Contact": CE, "Quiet Quinn": None}, str(rows))
         h = a.get("/testimonials").data.decode()
-        check("contact: owner sees it on Testimonials", f"may be contacted at {CE}" in h)
+        check("contact: owner sees it on Testimonials", f"recruiters can message them ({CE})" in h)
         check("contact: nothing public before approval", CE not in public())
         for name in ("Cora Contact", "Quiet Quinn"):
             pid_ = q("SELECT Proof_id FROM social_proof WHERE User_id=%s AND Author_name=%s", (uid, name))[0][0]
             post(a, f"/testimonials/{pid_}/status", {"status": "approved"}, page="/testimonials")
+        cora = q("SELECT Proof_id FROM social_proof WHERE User_id=%s AND Author_name='Cora Contact'", (uid,))[0][0]
+        quinn = q("SELECT Proof_id FROM social_proof WHERE User_id=%s AND Author_name='Quiet Quinn'", (uid,))[0][0]
+        msg_url = f"/u/{U}/message/{cora}"
+        everything = public() + v.get(f"/u/{U}/projects/{pid}").data.decode()
+        check("message: the writer's address is on NO public page or PDF", CE not in everything)
         h = v.get(f"/u/{U}").data.decode()
-        check("contact: approved -> ✉ Contact button with a subject", f'href="mailto:{CE}?subject=About%20your%20testimonial%20for%20Zz%20Tester"' in h
-              and "✉ Contact" in h, re.findall(r'mailto:[^"]*', h))
-        check("contact: only for the writer who filled it in", h.count("✉ Contact") == 1)
-        check("contact: in the PDF as text", f"Contact: {CE}" in v.get(f"/u/{U}/pdf").data.decode())
+        check("message: ✉ Message button only for the writer who said yes",
+              f'href="{msg_url}">✉ Message' in h and h.count("✉ Message") == 1 and "mailto:" + CE not in h)
+        check("message: the PDF links to the form", f"Message them: http://localhost{msg_url}" in v.get(f"/u/{U}/pdf").data.decode())
+        h = v.get(msg_url).data.decode()
+        check("message: form opens, names the writer, hides the address", "Message Cora Contact" in h and CE not in h
+              and 'name="website"' in h and 'content="noindex"' in h)
+        check("message: writer who said no -> 404", v.get(f"/u/{U}/message/{quinn}").status_code == 404)
+        write(C3, author_name="Pending Pat", contact_email=U + "_pat@example.net")
+        pat = q("SELECT Proof_id FROM social_proof WHERE User_id=%s AND Author_name='Pending Pat'", (uid,))[0][0]
+        check("message: not approved yet -> 404", v.get(f"/u/{U}/message/{pat}").status_code == 404)
+        check("message: made-up testimonial number -> 404", v.get(f"/u/{U}/message/99999999").status_code == 404)
+        letters = []
+        styled = []
+        def catch_msg(to, subject, body, reply_to=None, html=None):
+            letters.append((to, subject, body, reply_to))
+            styled.append(html)
+            return True
+        m.send_email = catch_msg
+        rec = from_ip("10.250.0.12")
+        def send_msg(client, **fields):
+            data = {"sender_name": "Rita Recruiter", "sender_email": "rita@hiring.example",
+                    "message": "Hello! I'd love to hear more about working together."}
+            data.update(fields)
+            return post(client, msg_url, data)
+        r = send_msg(rec, sender_email="a@x.com,b@y.com", message="short")
+        check("message: bad email + too short -> refused, nothing sent", r.status_code == 400
+              and "valid email" in r.data.decode() and "20+ characters" in r.data.decode() and not letters)
+        r = send_msg(rec, website="http://spam.example")
+        check("message: the bot trap -> looks sent, but nothing is sent or counted", "Message sent" in r.data.decode()
+              and not letters and q("SELECT COUNT(*) FROM contact_messages WHERE Proof_id=%s", (cora,))[0][0] == 0)
+        r = send_msg(rec, sender_email="Rita@Hiring.example")
+        h = r.data.decode()
+        check("message: sent -> to the writer, Reply-To the recruiter", "Message sent" in h and len(letters) == 1
+              and letters[0][0] == CE and letters[0][3] == "rita@hiring.example"
+              and "I'd love to hear more" in letters[0][2] and "Zz Tester" in letters[0][1])
+        check("message: the sent page doesn't show the address either", CE not in h)
+        check("message: styled version has the message in its own box, fine print small",
+              styled[0] and "I&#39;d love to hear more" in styled[0] and "border-left: 4px solid" in styled[0]
+              and "font-size: 12px" in styled[0])
+        check("message: plain-text version sets the message apart", "-----\nHello! I'd love" in letters[0][2])
+        letters.clear(); styled.clear()
+        send_msg(from_ip("10.250.0.15"), sender_name="<b>Eve</b>", message="<script>alert(1)</script> hello there friend")
+        check("message: HTML typed by a recruiter is escaped in the styled email",
+              "<script>" not in styled[0] and "&lt;script&gt;" in styled[0] and "<b>Eve</b>" not in styled[0])
+        letters.clear(); styled.clear()
+        send_msg(rec)
+        check("message: only when + where is kept, not the message",
+              q("SELECT COUNT(*) FROM contact_messages WHERE Proof_id=%s AND Ip='10.250.0.12'", (cora,))[0][0] == 2)   # 2 sends so far
+        for n in range(3):
+            send_msg(rec)
+        r = send_msg(rec)
+        check("message: 6th from one computer in an hour -> refused", "Too many messages" in r.data.decode() and len(letters) == 4)
+        check("message: another computer can still send", "Message sent" in send_msg(from_ip("10.250.0.13")).data.decode())
+        m.send_email = lambda *x, **k: False
+        r = send_msg(from_ip("10.250.0.14"))
+        check("message: email can't be sent -> friendly error", r.status_code == 503 and "couldn" in r.data.decode())
         check("contact: the PROOF email is still never public", W not in public())
         T5 = new_link("C5")
         c = db(); cur = c.cursor()       # this test already used up the 10-codes-an-hour limit

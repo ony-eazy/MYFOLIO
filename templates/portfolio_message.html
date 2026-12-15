@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Message {{ writer or "" }} · Myfolio</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='dashboard_style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='portfolio_style.css') }}">
+</head>
+<body>
+  {% include "_public_topbar.html" %}
+
+  <main class="portfolio-page">
+    <a class="back-link" href="{{ url_for('portfolio', username=owner.Username) }}#testimonials">← {{ name }}'s portfolio</a>
+
+    <section class="panel message-panel">
+    {% if state == "unavailable" %}
+      <h1>You can't message this person</h1>
+      <p class="muted">They may not accept messages, or the testimonial is no longer shown.</p>
+
+    {% elif state == "sent" %}
+      <h1>Message sent ✓</h1>
+      <p>We've passed your message to <strong>{{ writer }}</strong>.
+        If they reply, it will come straight to your email.</p>
+
+    {% else %}
+      <h1>Message {{ writer }}</h1>
+      <p class="muted">About the testimonial they wrote for {{ name }}{% if project %} ({{ project }}){% endif %}.
+        Their email stays private; they'll reply to yours if they want to.</p>
+
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, msg in messages %}<p class="flash {{ category }}">{{ msg }}</p>{% endfor %}
+      {% endwith %}
+
+      <form method="post" class="message-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <label for="sender_name">Your name</label>
+        <input type="text" id="sender_name" name="sender_name" maxlength="100" required
+               value="{{ form.get('sender_name', '') }}" autocomplete="name">
+
+        <label for="sender_email">Your email <span class="muted">(they'll reply here)</span></label>
+        <input type="email" id="sender_email" name="sender_email" maxlength="255" required
+               value="{{ form.get('sender_email', '') }}" autocomplete="email">
+
+        <label for="message">Message</label>
+        <textarea id="message" name="message" rows="6" minlength="20" maxlength="2000" required
+                  placeholder="e.g. I'm hiring for a role and would love to hear more about working with {{ name }}.">{{ form.get('message', '') }}</textarea>
+
+        <!-- trap for spam bots: hidden from people, so a human never fills it in -->
+        <div class="trap" aria-hidden="true">
+          <label for="website">Leave this empty</label>
+          <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
+        </div>
+
+        <button type="submit" class="send-btn">Send message</button>
+      </form>
+    {% endif %}
+    </section>
+  </main>
+
+  {% include "_public_footer.html" %}
+  <script src="/static/theme.js"></script>
+</body>
+</html>

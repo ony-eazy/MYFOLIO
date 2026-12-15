@@ -87,7 +87,7 @@
               <h4>What people say</h4>
               {% for t in quotes_by_project.get(p.Project_id) %}
                 {% include "_quote.html" %}
-                {% if t.Contact_email %}<p class="meta">Contact: {{ t.Contact_email }}</p>{% endif %}
+                {% if t.Can_message %}<p class="meta">Message them: {{ url_for('portfolio_message', username=owner.Username, proof_id=t.Proof_id, _external=True) }}</p>{% endif %}
               {% endfor %}
             {% endif %}
           </article>
@@ -100,7 +100,7 @@
         <h2>Testimonials</h2>
         {% for t in quotes_by_project.get(none) %}
           {% include "_quote.html" %}
-          {% if t.Contact_email %}<p class="meta">Contact: {{ t.Contact_email }}</p>{% endif %}
+          {% if t.Can_message %}<p class="meta">Message them: {{ url_for('portfolio_message', username=owner.Username, proof_id=t.Proof_id, _external=True) }}</p>{% endif %}
         {% endfor %}
       </section>
     {% endif %}

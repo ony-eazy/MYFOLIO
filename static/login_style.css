@@ -206,3 +206,17 @@ label[for="confirmPassword"] {
   color: var(--mist);
   font-size: 0.9rem;
 }
+
+/* message colours: red stays the default, these two override it */
+.error-msg.success {
+  color: #7fc98f;            /* the same green as "Approved" and "✔ Verified" */
+}
+
+.error-msg.info {
+  color: var(--mist);        /* neutral grey, not a problem */
+}
+
+/* a darker green that still reads on the light background */
+body.light-mode .error-msg.success {
+  color: #2e7d45;
+}
