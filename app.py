@@ -1,3 +1,5 @@
+import io
+from PIL import Image, ImageOps, UnidentifiedImageError
 from datetime import datetime, timezone
 import secrets
 import hashlib
@@ -15,13 +17,94 @@ from flask_wtf.csrf import CSRFProtect, CSRFError
 
 load_dotenv()   # reads the .env file so os.getenv can find your secrets
 
-from flask import Flask, render_template, request, redirect, url_for, flash, session, jsonify, abort
+from flask import Flask, render_template, request, redirect, url_for, flash, session, jsonify, abort, send_from_directory
 import mysql.connector
 from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.exceptions import RequestEntityTooLarge
 
 app = Flask(__name__)
 app.secret_key = os.getenv("SECRET_KEY")
 csrf = CSRFProtect(app)  # every POST must now include a valid csrf_token
+
+# where uploaded images are kept, and how big an upload can be
+UPLOAD_FOLDER = os.path.join(app.root_path, "uploads")
+MAX_IMAGE_BYTES = 5 * 1024 * 1024               # 5 MB per image
+MAX_PHOTO_BYTES = 10 * 1024 * 1024              # 10 MB for a profile photo (one file at a time)
+MAX_PROJECT_IMAGES = 3
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)       # create the folder if it's missing
+
+# a whole form can't be bigger than 3 images + text — Flask refuses anything larger
+app.config["MAX_CONTENT_LENGTH"] = MAX_PROJECT_IMAGES * MAX_IMAGE_BYTES + 1024 * 1024
+
+ALLOWED_IMAGE_FORMATS = {"JPEG", "PNG", "WEBP"}   # what's really inside the file — not its name
+MAX_IMAGE_PIXELS = 60_000_000                       # ~ a 48-megapixel phone photo, with room to spare
+
+
+# a problem with an upload that the user should see, e.g. "That file isn't a picture"
+class ImageError(ValueError):
+    pass
+
+
+# checks an uploaded image, cleans it, resizes it and saves it as WebP
+# kind = "profile" (square 512×512) or "screenshot" (at most 1600 px wide)
+# returns the new file's name, or raises ImageError with a message for the user
+def save_image(upload, kind):
+    limit = MAX_PHOTO_BYTES if kind == "profile" else MAX_IMAGE_BYTES
+    data = upload.read(limit + 1)                    # read one byte past the limit, to know if it's too big
+    if not data:
+        raise ImageError("Please choose an image.")
+    if len(data) > limit:
+        raise ImageError(f"That image is too big. The limit is {limit // (1024 * 1024)} MB.")
+
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            # 1. what is it REALLY? (a "photo.jpg" that's secretly an SVG or a program fails here)
+            if image.format not in ALLOWED_IMAGE_FORMATS:
+                raise ImageError("Please upload a JPG, PNG or WebP image.")
+            # 2. a tiny file can claim to be a gigantic picture and use up all the memory
+            if image.width * image.height > MAX_IMAGE_PIXELS:
+                raise ImageError("That image has too many pixels. Please use a smaller one.")
+            if getattr(image, "n_frames", 1) > 1:
+                raise ImageError("Animated images aren't allowed.")
+
+            # 3. phones store photos sideways + a note saying "rotate me" — apply it before the note is removed
+            image = ImageOps.exif_transpose(image)
+            has_transparency = image.mode in ("RGBA", "LA") or (image.mode == "P" and "transparency" in image.info)
+            image = image.convert("RGBA" if has_transparency else "RGB")
+
+            # 4. the right size
+            if kind == "profile":
+                image = ImageOps.fit(image, (512, 512), Image.Resampling.LANCZOS)   # crop to a centred square
+            else:
+                image.thumbnail((1600, 3200), Image.Resampling.LANCZOS)            # shrink only, never enlarge
+
+            # 5. save a brand-new image under a random name. Nothing from the original file is
+            #    copied over — no hidden content, no GPS location, no camera details
+            name = secrets.token_hex(16) + ".webp"
+            image.save(os.path.join(UPLOAD_FOLDER, name), "WEBP", quality=85)
+    except ImageError:
+        raise
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        raise ImageError("That file isn't a picture we can read. Please upload a JPG, PNG or WebP.")
+    return name
+
+
+# removes an uploaded image (e.g. replaced or deleted). Ignores names it didn't make
+def delete_image(name):
+    if name and re.fullmatch(r"[0-9a-f]{32}\.webp", name):
+        try:
+            os.remove(os.path.join(UPLOAD_FOLDER, name))
+        except FileNotFoundError:
+            pass
+
+# runs when a form is bigger than MAX_CONTENT_LENGTH (e.g. a huge photo)
+@app.errorhandler(RequestEntityTooLarge)
+def handle_too_large(error):
+    flash("That upload is too big. Photos can be up to 10 MB, and screenshots up to 5 MB each.", "error")
+    back = request.referrer
+    if not back or not back.startswith(request.host_url):
+        back = url_for("dashboard")
+    return redirect(back)
 
 # one plain address only — "a@x.com,b@y.com" must not slip through as two
 def valid_email(address):
@@ -975,6 +1058,56 @@ def profile():
     session["username"] = username          # the topbar's name and "View portfolio" use this
     flash("Profile updated!", "success")
     return redirect(url_for("profile"))
+
+# upload or replace the profile photo
+@app.route("/profile/photo", methods=["POST"])
+def upload_photo():
+    if "user_id" not in session:
+        return login_redirect()
+
+    upload = request.files.get("photo")
+    if not upload or not upload.filename:
+        flash("Please choose an image.", "error")
+        return redirect(url_for("profile") + "#photo")
+    try:
+        new_name = save_image(upload, "profile")          # all the checks from piece 2
+    except ImageError as problem:
+        flash(str(problem), "error")
+        return redirect(url_for("profile") + "#photo")
+
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT Photo FROM users WHERE User_id = %s", (session["user_id"],))
+    old_name = cursor.fetchone()[0]
+    cursor.execute("UPDATE users SET Photo = %s WHERE User_id = %s", (new_name, session["user_id"]))
+    conn.commit()
+    cursor.close()
+    conn.close()
+
+    delete_image(old_name)        # only once the new one is safely saved
+    flash("Profile photo updated!", "success")
+    return redirect(url_for("profile") + "#photo")
+
+
+# remove the profile photo (back to initials)
+@app.route("/profile/photo/remove", methods=["POST"])
+def remove_photo():
+    if "user_id" not in session:
+        return login_redirect()
+
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT Photo FROM users WHERE User_id = %s", (session["user_id"],))
+    old_name = cursor.fetchone()[0]
+    cursor.execute("UPDATE users SET Photo = NULL WHERE User_id = %s", (session["user_id"],))
+    conn.commit()
+    cursor.close()
+    conn.close()
+
+    delete_image(old_name)
+    flash("Profile photo removed.", "success")
+    return redirect(url_for("profile") + "#photo")
+
 # turns the public portfolio on or off
 @app.route("/profile/publish", methods=["POST"])
 def publish_profile():
@@ -1588,7 +1721,7 @@ def find_visible_owner(cursor, username):
     # only the PUBLIC columns — never Email or Password_hash, so they can't leak into a page
     cursor.execute(
         "SELECT User_id, Username, Full_name, Role_headline, Bio, Skills, "
-        "Github_url, Linkedin_url, Discord_username, Is_published, "
+        "Github_url, Linkedin_url, Discord_username, Is_published, Photo, "
         "CASE WHEN Show_phone = 1 THEN Phone END AS Phone, "
         "CASE WHEN Show_email = 1 THEN Email END AS Email "
         "FROM users WHERE Username = %s",
@@ -1683,6 +1816,17 @@ def portfolio(username):
         langs_by_project=langs_by_project, labels=dict(LANGUAGES), testimonials=testimonials,
         provider_labels=VERIFY_LABELS,
     )
+
+# serves an uploaded image: /media/a3f9…c1.webp
+@app.route("/media/<name>")
+def media(name):
+    # only names WE create: 32 hex letters + .webp — nothing else can be asked for
+    if not re.fullmatch(r"[0-9a-f]{32}\.webp", name):
+        abort(404)
+    response = send_from_directory(UPLOAD_FOLDER, name, mimetype="image/webp")
+    response.headers["X-Content-Type-Options"] = "nosniff"      # browsers must treat it as an image, nothing else
+    response.headers["Cache-Control"] = "public, max-age=31536000, immutable"   # names never change, so cache for a year
+    return response
 
 # one project's full case study: /u/daniel/projects/5
 @app.route("/u/<username>/projects/<int:project_id>")
@@ -2078,11 +2222,24 @@ def delete_account():
             flash("That password isn't right.", "error")
             return redirect(url_for("delete_account"))
 
+        # the database cascade can't delete FILES — so list this account's images first
+        cursor.execute("SELECT Photo FROM users WHERE User_id = %s", (session["user_id"],))
+        files = [cursor.fetchone()["Photo"]]
+        cursor.execute(
+            "SELECT i.File_name FROM project_images i "
+            "JOIN projects p ON p.Project_id = i.Project_id WHERE p.User_id = %s",
+            (session["user_id"],)
+        )
+        files += [row["File_name"] for row in cursor.fetchall()]
+
         # ON DELETE CASCADE removes projects, languages, testimonials and links too
         cursor.execute("DELETE FROM users WHERE User_id = %s", (session["user_id"],))
         conn.commit()
         cursor.close()
         conn.close()
+
+        for name in files:            # only once the account is really gone
+            delete_image(name)
 
         session.clear()
         flash("Your account and everything in it has been deleted.", "success")

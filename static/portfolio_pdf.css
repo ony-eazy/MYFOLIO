@@ -170,3 +170,12 @@ p {
     break-inside: avoid;        /* never cut in half between two sheets */
   }
 }
+
+/* the profile photo at the top right of the PDF */
+.pdf-photo {
+  float: right;                  /* photo on the right, name and links on the left */
+  width: 110px;
+  height: 110px;
+  border-radius: 50%;
+  object-fit: cover;
+}

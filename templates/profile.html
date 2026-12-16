@@ -24,6 +24,33 @@
         {% endfor %}
       {% endwith %}
 
+            <!-- profile photo: its own form, because file uploads need multipart/form-data -->
+      <section class="photo-box" id="photo">
+        {% if user.Photo %}
+          <img src="{{ url_for('media', name=user.Photo) }}" alt="Your profile photo" class="photo-preview">
+        {% else %}
+          {% set words = (user.Full_name or user.Username).split() %}
+          <div class="photo-preview photo-empty" aria-hidden="true">
+            {{ (words[0][0] ~ (words[1][0] if words|length > 1 else ""))|upper }}
+          </div>
+        {% endif %}
+
+        <form action="/profile/photo" method="post" enctype="multipart/form-data" class="photo-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required aria-label="Choose a photo">
+          <button type="submit" class="quiet-btn">Upload photo</button>
+        </form>
+        <p class="hint-small">JPG, PNG or WebP, up to 10 MB. It's cropped to a square from the centre.</p>
+
+        {% if user.Photo %}
+          <form action="/profile/photo/remove" method="post"
+                onsubmit="return confirm('Remove your profile photo?');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="remove-photo-btn">Remove photo</button>
+          </form>
+        {% endif %}
+      </section>
+
 
       <form action="/profile" method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

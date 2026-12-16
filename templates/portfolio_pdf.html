@@ -18,6 +18,9 @@
   {% set hide_about = true %}
   <main>
     <header class="pdf-head">
+      {% if owner.Photo %}
+        <img src="{{ url_for('media', name=owner.Photo) }}" alt="" class="pdf-photo">
+      {% endif %}
       <h1>{{ name }}</h1>
       {% if owner.Role_headline %}<p class="headline">{{ owner.Role_headline }}</p>{% endif %}
       <ul class="contact">

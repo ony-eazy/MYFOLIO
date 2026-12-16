@@ -11,6 +11,7 @@
     {% set share_title = name ~ (" — " ~ owner.Role_headline if owner.Role_headline else "") %}
     {% set share_text = owner.Bio or owner.Role_headline or ("Portfolio of " ~ name ~ " on Myfolio") %}
     {% set share_url = url_for('portfolio', username=owner.Username, _external=True) %}
+    {% set share_image = url_for('media', name=owner.Photo, _external=True) if owner.Photo else none %}
     {% include "_share_meta.html" %}
     {% if not owner.Is_published %}
       <!-- the owner previewing a PRIVATE portfolio: never let search engines list it -->
@@ -48,7 +49,11 @@
 
     <!-- 1. who they are -->
     <section class="hero">
-      <div class="avatar-initials" aria-hidden="true">{{ initials }}</div>
+      {% if owner.Photo %}
+        <img src="{{ url_for('media', name=owner.Photo) }}" alt="{{ name }}" class="avatar-photo">
+      {% else %}
+        <div class="avatar-initials" aria-hidden="true">{{ initials }}</div>
+      {% endif %}
       <h1>{{ name }}</h1>
       {% if owner.Role_headline %}<p class="headline">{{ owner.Role_headline }}</p>{% endif %}
 

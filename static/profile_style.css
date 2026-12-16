@@ -571,3 +571,62 @@
 .logout-all-btn:hover {
   color: var(--moonlight);
 }
+
+/* ---------- profile photo ---------- */
+.photo-box {
+  text-align: center;
+  margin-bottom: 1.8rem;
+  padding-bottom: 1.5rem;
+  border-bottom: 1px solid rgba(169, 164, 196, 0.25);
+}
+
+.photo-preview {
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  border: 3px solid var(--candle);
+  object-fit: cover;
+  margin: 0 auto 1rem;
+  display: block;
+}
+
+/* the initials circle, when there's no photo */
+.photo-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--dusk);
+  color: var(--candle);
+  font-family: "Fraunces", Georgia, serif;
+  font-size: 2.4rem;
+  font-weight: 600;
+}
+
+.photo-form {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.profile-card .photo-form input[type="file"] {
+  width: auto;                   /* undo the full-width text-box style */
+  max-width: 100%;
+  margin: 0;
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--mist);
+  font-size: 0.85rem;
+}
+
+.remove-photo-btn {
+  margin-top: 0.4rem;
+  background: none;
+  border: none;
+  color: #e06b6b;
+  font-size: 0.85rem;
+  text-decoration: underline;
+  cursor: pointer;
+}

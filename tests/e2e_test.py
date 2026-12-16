@@ -13,7 +13,7 @@ How to run it (from the MYFOLIO folder, with (.venv) active):
 It uses your real database (mydb), but only ever touches its own test account.
 The Flask server does NOT need to be running — it talks to app.py directly.
 """
-import os, re, sys, secrets as _s
+import io, os, re, sys, shutil, tempfile, secrets as _s
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
@@ -50,6 +50,9 @@ PW = "Testpass1!"
 uid = None
 # restored at the end: the verify checks use pretend sign-ins instead of the real sites
 real_post, real_get = m.requests.post, m.requests.get
+# uploaded test images go to a temporary folder — never your real uploads/
+real_uploads = m.UPLOAD_FOLDER
+m.UPLOAD_FOLDER = tempfile.mkdtemp()
 real_ids = {k: v["client_id"] for k, v in m.OAUTH_PROVIDERS.items()}
 try:
     a = m.app.test_client()
@@ -469,6 +472,69 @@ try:
     post(a, "/profile", base)
     check("email box: unticked -> hidden again", show_email() == 0 and E not in public())
 
+    # ---------- profile photo ----------
+    from PIL import Image
+    def picture(fmt="PNG", size=(300, 200), color="orange"):
+        buf = io.BytesIO(); Image.new("RGB", size, color).save(buf, fmt); return buf.getvalue()
+    def upload(client, data, name="me.png"):
+        return post(client, "/profile/photo", {"photo": (io.BytesIO(data), name)}, page="/profile").data.decode()
+    def photo(): return q("SELECT Photo FROM users WHERE User_id=%s", (uid,))[0][0]
+    def files(): return sorted(os.listdir(m.UPLOAD_FOLDER))
+    h = a.get("/profile").data.decode()
+    check("photo: none yet -> initials circle", "photo-empty" in h and ">\n            ZT\n" in h.replace("\r\n", "\n"))
+    h = upload(a, picture())
+    first = photo()
+    check("photo: upload saved + shown on Edit Profile", "Profile photo updated" in h and first and files() == [first]
+          and f'src="/media/{first}"' in a.get("/profile").data.decode())
+    r = v.get(f"/media/{first}")
+    check("photo: served as a WebP image", r.status_code == 200 and r.headers["Content-Type"] == "image/webp")
+    r.close()
+    upload(a, picture("JPEG", (900, 600), "blue"), "new.jpg")
+    second = photo()
+    check("photo: replacing deletes the OLD file", second != first and files() == [second])
+    h = upload(a, b"not a picture at all", "virus.jpg")
+    check("photo: fake image refused, old photo kept", "picture we can read" in h and photo() == second and files() == [second])
+    h = upload(a, b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', "x.svg")
+    check("photo: SVG refused", "JPG, PNG or WebP" in h and photo() is not None)
+    h = post(a, "/profile/photo", {}, page="/profile").data.decode()
+    check("photo: no file chosen -> 'Please choose an image'", "choose an image" in h and photo() == second)
+    h = post(a, "/profile/photo", {"photo": (io.BytesIO(b"x" * (17 * 1024 * 1024)), "huge.png")}, page="/profile").data.decode()
+    check("photo: over the size limit -> friendly 'too big' message", "too big" in h and photo() == second)
+    a.post("/profile/photo", data={"photo": (io.BytesIO(picture()), "me.png")})
+    check("photo: no CSRF token -> refused", photo() == second and files() == [second])
+    r = m.app.test_client().post("/profile/photo", data={"photo": (io.BytesIO(picture()), "me.png")})
+    check("photo: logged out -> refused", r.status_code in (302, 400) and photo() == second and files() == [second])
+    h = post(a, "/profile/photo/remove", {}, page="/profile").data.decode()
+    check("photo: remove -> file deleted, initials back", "photo removed" in h and photo() is None and files() == []
+          and "photo-empty" in h)
+    def noise_png(mb):                  # a real picture of random dots, about `mb` megabytes big
+        side = int((mb * 1024 * 1024 / 3) ** 0.5)
+        buf = io.BytesIO()
+        Image.frombytes("RGB", (side, side), os.urandom(side * side * 3)).save(buf, "PNG", compress_level=0)
+        return buf.getvalue()
+    nine, eleven = noise_png(9), noise_png(11)
+    h = upload(a, eleven)
+    check("photo: 11 MB photo -> refused ('limit is 10 MB')", "limit is 10 MB" in h and photo() is None)
+    h = upload(a, nine)
+    check("photo: 9 MB photo -> accepted (and still saved small)", "Profile photo updated" in h and len(files()) == 1
+          and os.path.getsize(os.path.join(m.UPLOAD_FOLDER, files()[0])) < 2 * 1024 * 1024)
+    class Picked:
+        def __init__(self, data): self.stream = io.BytesIO(data)
+        def read(self, n=-1): return self.stream.read(n)
+    try:
+        m.save_image(Picked(noise_png(6)), "screenshot"); shot = "accepted"
+    except m.ImageError as problem:
+        shot = str(problem)
+    check("photo: screenshots still stop at 5 MB", "limit is 5 MB" in shot, shot)
+    check("photo: (uploaded again, for the delete-account check)", photo() is not None and len(files()) == 1)
+    mine = f"/media/{photo()}"
+    h = v.get(f"/u/{U}").data.decode()
+    check("photo: shown on the portfolio instead of the initials", f'src="{mine}"' in h and "avatar-initials" not in h)
+    check("photo: on the share card, as a full address", f'property="og:image" content="http://localhost{mine}"' in h)
+    check("photo: at the top of the PDF", f'src="{mine}" alt="" class="pdf-photo"' in v.get(f"/u/{U}/pdf").data.decode())
+    check("photo: owner preview + project page still load", a.get(f"/u/{U}").status_code == 200
+          and v.get(f"/u/{U}/projects/{pid}").status_code == 200)
+
     # ---------- CSRF ----------
     r = a.post("/projects/new", data=proj, follow_redirects=True)
     check("csrf: form without token blocked", b"form expired" in r.data)
@@ -818,6 +884,8 @@ try:
             for t in ("users", "projects", "social_proof", "testimonial_requests", "email_codes", "password_resets")}
     left["project_languages"] = q("SELECT COUNT(*) FROM project_languages WHERE Project_id IN (%s,%s)", (pid, pid2))[0][0]
     check("delete account: nothing left in any table", all(v == 0 for v in left.values()), str(left))
+    check("delete account: the profile photo FILE is deleted too", os.listdir(m.UPLOAD_FOLDER) == [],
+          os.listdir(m.UPLOAD_FOLDER))
 
     # ---------- public pages ----------
     v = m.app.test_client()
@@ -831,6 +899,8 @@ finally:
                     "OR Login_key LIKE 'name:zz\\_%'", (f"user:{uid}",))
         c.commit(); c.close()
     m.requests.post, m.requests.get = real_post, real_get
+    shutil.rmtree(m.UPLOAD_FOLDER, ignore_errors=True)
+    m.UPLOAD_FOLDER = real_uploads
     for k, v in real_ids.items():
         m.OAUTH_PROVIDERS[k]["client_id"] = v
     if uid and q("SELECT COUNT(*) FROM users WHERE User_id=%s", (uid,))[0][0]:
