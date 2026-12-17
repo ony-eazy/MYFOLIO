@@ -10,7 +10,7 @@ from email.utils import formataddr
 import requests
 import os
 import re
-from urllib.parse import urlparse, urlencode
+from urllib.parse import urlparse, urlencode, parse_qs
 from dotenv import load_dotenv
 from flask_wtf.csrf import CSRFProtect, CSRFError
 
@@ -96,6 +96,24 @@ def delete_image(name):
             os.remove(os.path.join(UPLOAD_FOLDER, name))
         except FileNotFoundError:
             pass
+
+# saves the screenshots chosen in the project form — at most `room` of them
+# returns (new file names, problems). If ANY fails, none are kept
+def save_screenshots(room):
+    uploads = [f for f in request.files.getlist("screenshots") if f and f.filename]
+    if len(uploads) > room:
+        return [], [f"A project can have at most {MAX_PROJECT_IMAGES} screenshots."]
+    names, problems = [], []
+    for upload in uploads:
+        try:
+            names.append(save_image(upload, "screenshot"))
+        except ImageError as problem:
+            problems.append(f"{upload.filename[:60]}: {problem}")
+    if problems:
+        for name in names:            # all or nothing
+            delete_image(name)
+        return [], problems
+    return names, []
 
 # runs when a form is bigger than MAX_CONTENT_LENGTH (e.g. a huge photo)
 @app.errorhandler(RequestEntityTooLarge)
@@ -751,6 +769,39 @@ def clean_phone(value):
     if not re.fullmatch(r"\+[1-9][0-9]{7,14}", number):
         return None, "Please enter your phone number with its country code, like +234 801 234 5678."
     return number, None
+
+# a YouTube / Vimeo / Loom link → the address that plays it inside a page, or None
+#   youtube.com/watch?v=ID, youtu.be/ID, youtube.com/shorts/ID  → youtube-nocookie.com/embed/ID
+#   vimeo.com/123456789                                         → player.vimeo.com/video/123456789
+#   loom.com/share/<id>                                         → loom.com/embed/<id>
+def video_embed(link):
+    if not link:
+        return None
+    parts = urlparse(link)
+    host = parts.netloc.lower().removeprefix("www.").removeprefix("m.")
+    path = parts.path.strip("/")
+    if host == "youtube.com":
+        video_id = parse_qs(parts.query).get("v", [""])[0] if path == "watch" else path.split("/")[-1]
+        if path == "watch" or path.startswith(("shorts/", "embed/")):
+            if re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+                return f"https://www.youtube-nocookie.com/embed/{video_id}"
+    if host == "youtu.be" and re.fullmatch(r"[A-Za-z0-9_-]{11}", path):
+        return f"https://www.youtube-nocookie.com/embed/{path}"
+    if host == "vimeo.com" and re.fullmatch(r"[0-9]{6,12}", path):
+        return f"https://player.vimeo.com/video/{path}"
+    if host == "loom.com" and re.fullmatch(r"share/[0-9a-f]{32}", path):
+        return f"https://www.loom.com/embed/{path.split('/')[1]}"
+    return None
+
+
+# the Demo video box: tidies the link and checks we can play it
+def clean_video(value):
+    link, error = clean_link(value)
+    if error or not link:
+        return None, error
+    if video_embed(link) is None:
+        return None, "Please use a YouTube, Vimeo or Loom video link."
+    return link, None
 
 # GitHub's language names match our labels ("Python", "C#"), so flip LANGUAGES around:
 # {"Python": "python", "C#": "csharp", ...}
