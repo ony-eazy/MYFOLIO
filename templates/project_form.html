@@ -22,7 +22,7 @@
         {% endfor %}
       {% endwith %}
 
-            <form action="{{ '/projects/' ~ editing.Project_id ~ '/edit' if editing else '/projects/new' }}" method="post">
+            <form action="{{ '/projects/' ~ editing.Project_id ~ '/edit' if editing else '/projects/new' }}" method="post" enctype="multipart/form-data">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <!-- the basics -->
         <label for="title">Title</label>
@@ -39,9 +39,33 @@
         <input type="text" inputmode="url" id="project_link" name="project_link" maxlength="255"
                value="{{ form.get('project_link', '') }}" placeholder="your-project.netlify.app">
 
+        <label for="video_url">Demo video <span class="optional">(optional)</span></label>
+        <input type="text" inputmode="url" id="video_url" name="video_url" maxlength="255"
+               value="{{ form.get('video_url', '') }}" placeholder="youtube.com/watch?v=…">
+        <p class="hint-small field-note">A YouTube, Vimeo or Loom link. Tip: set YouTube videos to "Unlisted" to keep them out of search.</p>
+
         <label for="description">Short description <span class="optional">(optional)</span></label>
         <textarea id="description" name="description" rows="3" maxlength="1000"
                   placeholder="One or two sentences shown on the project card">{{ form.get('description', '') }}</textarea>
+        <!-- screenshots: up to 3, the first is the cover -->
+        <h2 class="form-section-title">Screenshots <span class="optional">(up to 3 — the first is the cover)</span></h2>
+        {% if images %}
+          <div class="shot-list">
+            {% for img in images %}
+              <div class="shot-item">
+                <img src="{{ url_for('media', name=img.File_name) }}" alt="Screenshot {{ loop.index }}">
+                <label class="shot-remove">
+                  <input type="checkbox" name="remove_images" value="{{ img.Image_id }}">
+                  Remove{% if loop.first %} <span class="shot-cover">· Cover</span>{% endif %}
+                </label>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+        <input type="file" name="screenshots" accept="image/jpeg,image/png,image/webp" multiple
+               aria-label="Choose screenshots">
+        <p class="hint-small field-note">JPG, PNG or WebP, up to 5 MB each. Pick several at once if you like.</p>
+
         <!-- languages -->
         <h2 class="form-section-title">Languages used</h2>
         <div class="lang-checkboxes">

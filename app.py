@@ -1249,10 +1249,13 @@ def projects():
     )
     langs_by_project = {}
     for row in cursor.fetchall():
-        langs_by_project.setdefault(row["Project_id"], []).append(row["Language"])
+                langs_by_project.setdefault(row["Project_id"], []).append(row["Language"])
 
+    shots = images_by_project(cursor, [p["Project_id"] for p in user_projects])
     cursor.close()
     conn.close()
+
+    # lets the page turn "csharp" back into "C#"
 
         # lets the page turn "csharp" back into "C#"
     labels = dict(LANGUAGES)
@@ -1260,7 +1263,7 @@ def projects():
 
 
     return render_template("projects.html", projects=user_projects, lang=lang,
-    labels=labels, langs_by_project=langs_by_project)
+                           labels=labels, langs_by_project=langs_by_project, shots=shots)
 
 # reads the add/edit project form (used by both routes)
 # returns (values, languages, errors)
@@ -1275,6 +1278,7 @@ def read_project_form():
     }
     values["github_url"], github_error = clean_link(request.form["github_url"], "github.com")
     values["project_link"], link_error = clean_link(request.form["project_link"])   # any website
+    values["video_url"], video_error = clean_video(request.form.get("video_url", "")) 
 
     # languages: the ticked boxes plus anything typed in "Other languages"
     languages = request.form.getlist("languages")
@@ -1292,6 +1296,8 @@ def read_project_form():
         errors.append(github_error)
     if link_error:
         errors.append(link_error)
+    if video_error:
+        errors.append(video_error)
     if any(len(slug) > 45 for slug in languages):
         errors.append("One of your languages is too long.")
 
@@ -1307,25 +1313,29 @@ def new_project():
     if request.method == "POST":
         values, languages, errors = read_project_form()
 
+        names = []
+        if not errors:
+            names, image_errors = save_screenshots(MAX_PROJECT_IMAGES)
+            errors += image_errors
         if errors:
             for error in errors:
                 flash(error, "error")
             # show the form again WITH what they typed, so nothing is lost
-            return render_template("project_form.html", form=request.form, selected=languages)
+            return render_template("project_form.html", form=request.form, selected=languages, images=[])
 
-            # ⭐ + last push from GitHub (None, None if there's no GitHub link)
+        # ⭐ + last push from GitHub (None, None if there's no GitHub link)
         stars, pushed_at = github_stats(values["github_url"])
 
 
         conn = get_db()
         cursor = conn.cursor()
         cursor.execute(
-            "INSERT INTO projects (User_id, Title, Description, Github_url, Project_link, "
+            "INSERT INTO projects (User_id, Title, Description, Github_url, Project_link, Video_url, "
             "Problem, Process, Tools, Results, Github_stars, Github_pushed_at, Created_at) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())",
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())",
             (session["user_id"], values["title"], values["description"], values["github_url"],
-             values["project_link"], values["problem"], values["process"], values["tools"],
-             values["results"], stars, pushed_at)
+             values["project_link"], values["video_url"], values["problem"], values["process"],
+             values["tools"], values["results"], stars, pushed_at)
         )
         project_id = cursor.lastrowid
 
@@ -1335,6 +1345,12 @@ def new_project():
                 (project_id, slug)
             )
 
+        for position, name in enumerate(names):     # 0 = the cover
+            cursor.execute(
+                "INSERT INTO project_images (Project_id, File_name, Position) VALUES (%s, %s, %s)",
+                (project_id, name, position)
+            )
+
         conn.commit()
         cursor.close()
         conn.close()
@@ -1342,7 +1358,7 @@ def new_project():
         flash("Project added!", "success")
         return redirect(url_for("projects"))
     # normal visit → show the empty form
-    return render_template("project_form.html", form={}, selected=[])
+    return render_template("project_form.html", form={}, selected=[], images=[])
 
 
 # shows a project's form filled in AND saves the changes
@@ -1365,16 +1381,30 @@ def edit_project(project_id):
         conn.close()
         abort(404)                      # doesn't exist, or isn't theirs
 
+    cursor.execute(
+        "SELECT Image_id, File_name FROM project_images WHERE Project_id = %s ORDER BY Position, Image_id",
+        (project_id,)
+    )
+    images = cursor.fetchall()
+
     if request.method == "POST":
         values, languages, errors = read_project_form()
 
+        # which current screenshots to remove (only ones that really belong to this project)
+        own_ids = {img["Image_id"] for img in images}
+        remove_ids = {i for i in request.form.getlist("remove_images", type=int) if i in own_ids}
+        names = []
+        if not errors:
+            room = MAX_PROJECT_IMAGES - (len(images) - len(remove_ids))
+            names, image_errors = save_screenshots(room)
+            errors += image_errors
         if errors:
             cursor.close()
             conn.close()
             for error in errors:
                 flash(error, "error")
             return render_template("project_form.html", form=request.form,
-                                   selected=languages, editing=project)
+                                   selected=languages, editing=project, images=images)
 
         stars, pushed_at = github_stats(values["github_url"])
         # GitHub didn't answer, but the link is the same as before → keep the numbers we had
@@ -1383,11 +1413,12 @@ def edit_project(project_id):
 
         cursor.execute(
             "UPDATE projects SET Title = %s, Description = %s, Github_url = %s, Project_link = %s, "
-            "Problem = %s, Process = %s, Tools = %s, Results = %s, Github_stars = %s, Github_pushed_at = %s "
+            "Video_url = %s, Problem = %s, Process = %s, Tools = %s, Results = %s, "
+            "Github_stars = %s, Github_pushed_at = %s "
             "WHERE Project_id = %s AND User_id = %s",
             (values["title"], values["description"], values["github_url"], values["project_link"],
-             values["problem"], values["process"], values["tools"], values["results"], stars, pushed_at,
-             project_id, session["user_id"])
+             values["video_url"], values["problem"], values["process"], values["tools"], values["results"],
+             stars, pushed_at, project_id, session["user_id"])
         )
 
         # replace the languages: remove the old list, then add the new one
@@ -1398,9 +1429,26 @@ def edit_project(project_id):
                 (project_id, slug)
             )
 
+        # screenshots: remove the ticked ones, add the new ones, then number them 0, 1, 2 again
+        removed = [img["File_name"] for img in images if img["Image_id"] in remove_ids]
+        for image_id in remove_ids:
+            cursor.execute("DELETE FROM project_images WHERE Image_id = %s AND Project_id = %s",
+                           (image_id, project_id))
+        for name in names:
+            cursor.execute("INSERT INTO project_images (Project_id, File_name, Position) VALUES (%s, %s, 99)",
+                           (project_id, name))
+        cursor.execute("SELECT Image_id FROM project_images WHERE Project_id = %s ORDER BY Position, Image_id",
+                       (project_id,))
+        for position, row in enumerate(cursor.fetchall()):
+            cursor.execute("UPDATE project_images SET Position = %s WHERE Image_id = %s",
+                           (position, row["Image_id"]))
+
         conn.commit()
         cursor.close()
         conn.close()
+
+        for name in removed:          # only once the database change is saved
+            delete_image(name)
 
         flash("Project updated!", "success")
         return redirect(url_for("projects"))
@@ -1421,12 +1469,13 @@ def edit_project(project_id):
         "process": project["Process"] or "",
         "tools": project["Tools"] or "",
         "results": project["Results"] or "",
+        "video_url": project["Video_url"] or "",
         "github_stars": project["Github_stars"] or None,
         "github_pushed_at": project["Github_pushed_at"] or None,
         # languages without a checkbox (e.g. ruby) go back in the "Other languages" box
         "other_languages": ", ".join(slug for slug in saved if slug not in known),
     }
-    return render_template("project_form.html", form=form, selected=saved, editing=project)
+    return render_template("project_form.html", form=form, selected=saved, editing=project, images=images)
 
 # deletes one of the logged-in user's projects
 @app.route("/projects/<int:project_id>/delete", methods=["POST"])
@@ -1436,6 +1485,13 @@ def delete_project(project_id):
 
     conn = get_db()
     cursor = conn.cursor()
+    # the files have to be listed BEFORE the rows disappear
+    cursor.execute(
+        "SELECT i.File_name FROM project_images i JOIN projects p ON p.Project_id = i.Project_id "
+        "WHERE p.Project_id = %s AND p.User_id = %s",
+        (project_id, session["user_id"])
+    )
+    files = [row[0] for row in cursor.fetchall()]
     # AND User_id: you can only delete YOUR projects (same IDOR check as edit)
     cursor.execute(
         "DELETE FROM projects WHERE Project_id = %s AND User_id = %s",
@@ -1448,6 +1504,9 @@ def delete_project(project_id):
 
     if deleted == 0:
         abort(404)
+
+    for name in files:
+        delete_image(name)
 
     flash("Project deleted.", "success")
 
@@ -1792,6 +1851,22 @@ def add_repo_flags(project):
     project["show_updated"] = (project["Github_pushed_at"] is not None
                                and (now - project["Github_pushed_at"]).days <= RECENT_DAYS)
 
+
+# {project id: [screenshot file names, cover first]} for a list of project ids
+def images_by_project(cursor, project_ids):
+    if not project_ids:
+        return {}
+    marks = ", ".join(["%s"] * len(project_ids))
+    cursor.execute(
+        f"SELECT Project_id, File_name FROM project_images WHERE Project_id IN ({marks}) "
+        "ORDER BY Project_id, Position, Image_id",
+        tuple(project_ids)
+    )
+    found = {}
+    for row in cursor.fetchall():
+        found.setdefault(row["Project_id"], []).append(row["File_name"])
+    return found
+
 # the PUBLIC portfolio page — what recruiters and clients see
 @app.route("/u/<username>")
 def portfolio(username):
@@ -1826,6 +1901,9 @@ def portfolio(username):
     langs_by_project = {}
     for row in cursor.fetchall():
         langs_by_project.setdefault(row["Project_id"], []).append(row["Language"])
+    shots = images_by_project(cursor, [p["Project_id"] for p in all_projects])
+
+    # APPROVED testimonials only — verified ones first, then newest first
 
     # APPROVED testimonials only — verified ones first, then newest first
     cursor.execute(
@@ -1864,8 +1942,8 @@ def portfolio(username):
     return render_template(
         "portfolio.html", owner=owner, is_owner=is_owner, name=name, initials=initials,
         skills=skills, projects=shown, lang=lang, lang_chips=lang_chips,
-        langs_by_project=langs_by_project, labels=dict(LANGUAGES), testimonials=testimonials,
-        provider_labels=VERIFY_LABELS,
+                langs_by_project=langs_by_project, labels=dict(LANGUAGES), testimonials=testimonials,
+        provider_labels=VERIFY_LABELS, shots=shots,
     )
 
 # serves an uploaded image: /media/a3f9…c1.webp
@@ -1900,7 +1978,7 @@ def portfolio_project(username, project_id):
     # AND User_id: the project must belong to THIS portfolio — /u/alice/projects/<bob's id> → 404
     cursor.execute(
         "SELECT Project_id, Title, Description, Image_url, Github_url, Project_link, "
-        "Problem, Process, Tools, Results, Github_stars, Github_pushed_at "
+                "Problem, Process, Tools, Results, Github_stars, Github_pushed_at, Video_url "
         "FROM projects WHERE Project_id = %s AND User_id = %s",
         (project_id, owner["User_id"])
     )
@@ -1915,6 +1993,8 @@ def portfolio_project(username, project_id):
 
     cursor.execute("SELECT Language FROM project_languages WHERE Project_id = %s", (project_id,))
     langs = [row["Language"] for row in cursor.fetchall()]
+    shots = images_by_project(cursor, [project_id]).get(project_id, [])
+    video = video_embed(project["Video_url"])        # the player address, or None
 
     # approved testimonials about THIS project — verified first
     cursor.execute(
@@ -1940,7 +2020,7 @@ def portfolio_project(username, project_id):
         "portfolio_project.html", owner=owner, is_owner=is_owner, name=name,
         project=project, langs=langs, tools=tools, testimonials=testimonials,
         labels=dict(LANGUAGES),
-        provider_labels=VERIFY_LABELS,
+        provider_labels=VERIFY_LABELS, shots=shots, video=video,
     )
 
 # EVERYTHING on one white page, made for "Save as PDF": /u/daniel/pdf
@@ -1963,7 +2043,7 @@ def portfolio_pdf(username):
 
     cursor.execute(
         "SELECT Project_id, Title, Description, Image_url, Github_url, Project_link, "
-        "Problem, Process, Tools, Results, Github_stars, Github_pushed_at "
+        "Problem, Process, Tools, Results, Github_stars, Github_pushed_at, Video_url "
         "FROM projects WHERE User_id = %s ORDER BY Created_at DESC",
         (owner["User_id"],)
     )
@@ -1977,6 +2057,7 @@ def portfolio_pdf(username):
     langs_by_project = {}
     for row in cursor.fetchall():
         langs_by_project.setdefault(row["Project_id"], []).append(row["Language"])
+    shots =         images_by_project(cursor, [p["Project_id"] for p in projects])
 
     # approved only, verified first
     cursor.execute(
@@ -2003,7 +2084,7 @@ def portfolio_pdf(username):
         skills=[s.strip() for s in (owner["Skills"] or "").split(",") if s.strip()],
         projects=projects, langs_by_project=langs_by_project,
         quotes_by_project=quotes_by_project, labels=dict(LANGUAGES),
-        provider_labels=VERIFY_LABELS,
+        provider_labels=VERIFY_LABELS, shots=shots
     )
 
 MESSAGES_PER_IP = 5        # an hour, from one computer

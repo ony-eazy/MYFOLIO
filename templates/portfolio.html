@@ -118,7 +118,9 @@
         {% for p in projects %}
           {% set detail = url_for('portfolio_project', username=owner.Username, project_id=p.Project_id) %}
           <article class="project-card">
-            {% if p.Image_url %}<img src="{{ p.Image_url }}" alt="" onerror="this.remove()">{% endif %}
+            {% if shots.get(p.Project_id) %}
+              <a href="{{ detail }}"><img src="{{ url_for('media', name=shots[p.Project_id][0]) }}" alt="{{ p.Title }}"></a>
+            {% endif %}
             <div class="project-body">
               <div class="lang-badges">
                 {% for slug in langs_by_project.get(p.Project_id, []) %}

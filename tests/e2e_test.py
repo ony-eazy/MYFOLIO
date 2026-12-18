@@ -302,6 +302,60 @@ try:
     check("projects: edit saves", b"Project updated" in r.data and b"ZZ Renamed" in r.data)
     langs = [x[0] for x in q("SELECT Language FROM project_languages WHERE Project_id=%s", (pid,))]
     check("projects: edit replaces languages", langs == ["css"], str(langs))
+
+    # ---------- screenshots + demo video (a throwaway project, temp upload folder) ----------
+    from PIL import Image as PILImage
+    def shot(color="green", fmt="PNG"):
+        buf = io.BytesIO(); PILImage.new("RGB", (800, 500), color).save(buf, fmt); return buf.getvalue()
+    def shots(*colors): return [(io.BytesIO(shot(c)), f"{c}.png") for c in colors]
+    def shot_rows(project):
+        return q("SELECT Image_id, File_name, Position FROM project_images WHERE Project_id=%s ORDER BY Position", (project,))
+    def folder(): return sorted(os.listdir(m.UPLOAD_FOLDER))
+    YT = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    before = folder()
+    h = post(a, "/projects/new", dict(proj, title="ZZ Shots", screenshots=shots("red", "green", "blue", "gray")),
+             page="/projects/new").data.decode()
+    check("shots: 4 screenshots -> refused, nothing saved", "at most 3 screenshots" in h and folder() == before
+          and not q("SELECT 1 FROM projects WHERE User_id=%s AND Title='ZZ Shots'", (uid,)))
+    bad = shots("red") + [(io.BytesIO(b"not an image"), "fake.png")]
+    h = post(a, "/projects/new", dict(proj, title="ZZ Shots", screenshots=bad), page="/projects/new").data.decode()
+    check("shots: one bad file -> NONE kept, no project", "fake.png" in h and folder() == before
+          and not q("SELECT 1 FROM projects WHERE User_id=%s AND Title='ZZ Shots'", (uid,)))
+    h = post(a, "/projects/new", dict(proj, title="ZZ Shots", video_url="https://example.com/clip.mp4"),
+             page="/projects/new").data.decode()
+    check("shots: non-video link refused", "YouTube, Vimeo or Loom" in h
+          and not q("SELECT 1 FROM projects WHERE User_id=%s AND Title='ZZ Shots'", (uid,)))
+    post(a, "/projects/new", dict(proj, title="ZZ Shots", video_url="youtu.be/dQw4w9WgXcQ",
+                                  screenshots=shots("red", "green")), page="/projects/new")
+    sp = q("SELECT Project_id, Video_url FROM projects WHERE User_id=%s AND Title='ZZ Shots'", (uid,))
+    spid = sp[0][0] if sp else 0
+    rows = shot_rows(spid)
+    check("shots: 2 screenshots + video saved, in order", len(rows) == 2 and [r[2] for r in rows] == [0, 1]
+          and sp[0][1] == "https://youtu.be/dQw4w9WgXcQ" and len(folder()) == len(before) + 2, str(rows))
+    langs_new = q("SELECT COUNT(*) FROM project_languages WHERE Project_id=%s", (spid,))[0][0]
+    check("shots: the new project still saves its languages", langs_new == 3, langs_new)
+    r = m.app.test_client().get(f"/media/{rows[0][1]}"); check("shots: served as images", r.status_code == 200); r.close()
+    h = a.get(f"/projects/{spid}/edit").data.decode()
+    check("shots: Edit shows both, the first marked Cover, and the video", h.count('class="shot-item"') == 2
+          and "· Cover" in h and 'value="https://youtu.be/dQw4w9WgXcQ"' in h)
+    cover, second = rows[0], rows[1]
+    edit = dict(proj, title="ZZ Shots", video_url=YT)
+    post(a, f"/projects/{spid}/edit", dict(edit, remove_images=[str(cover[0]), "99999999"],
+                                            screenshots=shots("blue", "gray")), page=f"/projects/{spid}/edit")
+    rows = shot_rows(spid)
+    check("shots: remove the cover + add 2 -> 3, the old 2nd is the new cover", len(rows) == 3
+          and rows[0][1] == second[1] and [r[2] for r in rows] == [0, 1, 2], str(rows))
+    check("shots: the removed screenshot's FILE is deleted", cover[1] not in folder() and len(folder()) == len(before) + 3)
+    check("shots: video link changed", q("SELECT Video_url FROM projects WHERE Project_id=%s", (spid,))[0][0] == YT)
+    h = post(a, f"/projects/{spid}/edit", dict(edit, screenshots=shots("purple")), page=f"/projects/{spid}/edit").data.decode()
+    check("shots: a 4th on Edit -> refused, nothing changed", "at most 3 screenshots" in h and len(shot_rows(spid)) == 3
+          and len(folder()) == len(before) + 3)
+    post(a, f"/projects/{spid}/edit", dict(edit, video_url=""), page=f"/projects/{spid}/edit")
+    check("shots: emptying the video box removes the link",
+          q("SELECT Video_url FROM projects WHERE Project_id=%s", (spid,))[0][0] is None)
+    r = post(a, f"/projects/{spid}/delete", {}, page="/projects/new")
+    check("shots: deleting the project deletes its screenshot FILES", folder() == before
+          and not shot_rows(spid), folder())
     r = post(a, "/projects/new", dict(proj, title=""), page="/projects/new")
     check("projects: empty title refused", b"needs a title" in r.data)
     other = q("SELECT Project_id FROM projects WHERE User_id <> %s LIMIT 1", (uid,))
@@ -471,6 +525,100 @@ try:
     check("email + phone can both be shown", f"mailto:{E}" in h and "tel:+2348012345678" in h)
     post(a, "/profile", base)
     check("email box: unticked -> hidden again", show_email() == 0 and E not in public())
+
+    # ---------- project screenshots + demo video ----------
+    from PIL import Image as _Img
+    def shot(color="red", fmt="PNG"):
+        buf = io.BytesIO(); _Img.new("RGB", (640, 400), color).save(buf, fmt); return buf.getvalue()
+    def shots(*items):                      # several files in one "screenshots" box
+        return [(io.BytesIO(data), name) for name, data in items]
+    def images_of(project):
+        return [r[0] for r in q("SELECT File_name FROM project_images WHERE Project_id=%s ORDER BY Position", (project,))]
+    def on_disk(): return sorted(os.listdir(m.UPLOAD_FOLDER))
+    base_p = dict(proj, title="ZZ Shots", languages=["python"], other_languages="")
+    r = post(a, "/projects/new", dict(base_p, screenshots=shots(("a.png", shot("red")), ("b.jpg", shot("green", "JPEG")),
+                                                              ("c.png", shot("blue")))), page="/projects/new")
+    sp = q("SELECT Project_id FROM projects WHERE User_id=%s AND Title='ZZ Shots'", (uid,))[0][0]
+    first3 = images_of(sp)
+    check("shots: new project saves 3 screenshots, in order, on disk", "Project added" in r.data.decode()
+          and len(first3) == 3 and sorted(first3) == on_disk())
+    check("shots: languages still saved with screenshots", q("SELECT Language FROM project_languages WHERE Project_id=%s", (sp,)) == [("python",)])
+    before = q("SELECT COUNT(*) FROM projects WHERE User_id=%s", (uid,))[0][0]
+    r = post(a, "/projects/new", dict(base_p, title="ZZ Four", screenshots=shots(*[(f"{n}.png", shot()) for n in "wxyz"])), page="/projects/new")
+    check("shots: 4 at once -> refused, nothing saved", "at most 3 screenshots" in r.data.decode()
+          and q("SELECT COUNT(*) FROM projects WHERE User_id=%s", (uid,))[0][0] == before and len(on_disk()) == 3)
+    r = post(a, "/projects/new", dict(base_p, title="ZZ Mixed", screenshots=shots(("ok.png", shot()), ("bad.png", b"not an image"))), page="/projects/new")
+    check("shots: one bad file -> NONE of that batch kept", "bad.png" in r.data.decode() and len(on_disk()) == 3)
+    r = post(a, "/projects/new", dict(base_p, title="", screenshots=shots(("ok.png", shot()))), page="/projects/new")
+    check("shots: form error (no title) -> images not even processed", "needs a title" in r.data.decode() and len(on_disk()) == 3)
+    h = a.get(f"/projects/{sp}/edit").data.decode()
+    check("shots: edit form shows the 3, first marked Cover", all(f"/media/{n}" in h for n in first3)
+          and h.count('name="remove_images"') == 3 and "· Cover" in h and 'enctype="multipart/form-data"' in h)
+    ids = [r[0] for r in q("SELECT Image_id FROM project_images WHERE Project_id=%s ORDER BY Position", (sp,))]
+    r = post(a, f"/projects/{sp}/edit", dict(base_p, screenshots=shots(("d.png", shot("black")))), page=f"/projects/{sp}/edit")
+    check("shots: already 3 + 1 more -> refused", "at most 3" in r.data.decode() and images_of(sp) == first3)
+    r = post(a, f"/projects/{sp}/edit", dict(base_p, remove_images=[str(ids[0])], screenshots=shots(("d.png", shot("black")))),
+             page=f"/projects/{sp}/edit")
+    after = images_of(sp)
+    check("shots: remove the cover + add one -> next becomes cover, new one last, cover FILE deleted",
+          "Project updated" in r.data.decode() and after[:2] == first3[1:] and len(after) == 3
+          and first3[0] not in on_disk() and sorted(after) == on_disk())
+    check("shots: positions renumbered 0,1,2", [r[0] for r in q("SELECT Position FROM project_images WHERE Project_id=%s ORDER BY Position", (sp,))] == [0, 1, 2])
+    c = db(); cur = c.cursor()
+    cur.execute("INSERT INTO users (Username, Email, Password_hash) VALUES (%s, %s, 'x')", ("zz_img_" + U[-6:], "zz_img_" + U[-6:] + "@example.com"))
+    other_uid = cur.lastrowid
+    cur.execute("INSERT INTO projects (User_id, Title, Created_at) VALUES (%s, 'Not yours', NOW())", (other_uid,))
+    other_pid = cur.lastrowid
+    cur.execute("INSERT INTO project_images (Project_id, File_name, Position) VALUES (%s, %s, 0)", (other_pid, "e" * 32 + ".webp"))
+    other_img = cur.lastrowid
+    c.commit(); c.close()
+    post(a, f"/projects/{sp}/edit", dict(base_p, remove_images=[str(other_img)]), page=f"/projects/{sp}/edit")
+    check("shots: can't remove someone else's screenshot by its number",
+          q("SELECT COUNT(*) FROM project_images WHERE Image_id=%s", (other_img,))[0][0] == 1 and len(images_of(sp)) == 3)
+    c = db(); cur = c.cursor(); cur.execute("DELETE FROM users WHERE User_id=%s", (other_uid,)); c.commit(); c.close()
+
+    for link in ("youtube.com/watch?v=dQw4w9WgXcQ", "https://youtu.be/dQw4w9WgXcQ", "vimeo.com/76979871",
+                 "https://www.loom.com/share/" + "ab" * 16):
+        post(a, f"/projects/{sp}/edit", dict(base_p, video_url=link), page=f"/projects/{sp}/edit")
+        saved = q("SELECT Video_url FROM projects WHERE Project_id=%s", (sp,))[0][0]
+        check(f"video: {link[:30]} accepted", saved and m.video_embed(saved) is not None, saved)
+    r = post(a, f"/projects/{sp}/edit", dict(base_p, video_url="https://example.com/clip.mp4"), page=f"/projects/{sp}/edit")
+    check("video: other site -> error shown, old link kept", "YouTube, Vimeo or Loom" in r.data.decode()
+          and "loom.com" in q("SELECT Video_url FROM projects WHERE Project_id=%s", (sp,))[0][0])
+    check("video: edit form shows the saved link", "loom.com/share/" in a.get(f"/projects/{sp}/edit").data.decode())
+    post(a, f"/projects/{sp}/edit", dict(base_p, video_url=""), page=f"/projects/{sp}/edit")
+    check("video: emptied -> removed", q("SELECT Video_url FROM projects WHERE Project_id=%s", (sp,))[0][0] is None)
+
+    # ---------- piece 5: showing screenshots + video ----------
+    post(a, f"/projects/{sp}/edit", dict(base_p, video_url="youtube.com/watch?v=dQw4w9WgXcQ"), page=f"/projects/{sp}/edit")
+    now3 = images_of(sp)
+    cover = f"/media/{now3[0]}"
+    h = a.get("/projects").data.decode()
+    check("show: cover on your Projects list", f'src="{cover}"' in h)
+    h = a.get(f"/u/{U}").data.decode()
+    check("show: cover on the portfolio card (and only the cover)", f'src="{cover}"' in h
+          and f"/media/{now3[1]}" not in h)
+    h = a.get(f"/u/{U}/projects/{sp}").data.decode()
+    check("show: project page has every screenshot, cover first", all(f"/media/{n}" in h for n in now3)
+          and h.index(f"/media/{now3[0]}") < h.index(f"/media/{now3[1]}") < h.index(f"/media/{now3[2]}"))
+    frames = re.findall(r'<iframe src="([^"]+)"', h)
+    check("show: video plays from YouTube's privacy player only", frames == ["https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"], frames)
+    check("show: project link preview uses the cover", f'property="og:image" content="http://localhost{cover}"' in h)
+    c = db(); cur = c.cursor()
+    cur.execute("UPDATE projects SET Video_url=%s WHERE Project_id=%s", ('https://evil.example/"><script>alert(1)</script>', sp))
+    c.commit(); c.close()
+    h = a.get(f"/u/{U}/projects/{sp}").data.decode()
+    check("show: a bad link saved some other way never becomes a player", "<iframe" not in h and "evil.example" not in h)
+    post(a, f"/projects/{sp}/edit", dict(base_p, video_url="vimeo.com/76979871"), page=f"/projects/{sp}/edit")
+    h = a.get(f"/u/{U}/pdf").data.decode()
+    check("show: PDF has all screenshots + the video link written out", all(f"/media/{n}" in h for n in now3)
+          and "Demo video:" in h and "vimeo.com/76979871" in h and "<iframe" not in h)
+    h = a.get(f"/u/{U}/projects/{pid}").data.decode()
+    check("show: a project with no screenshots or video still works", "<iframe" not in h and "more-shots" not in h
+          and "project-image" not in h and 'property="og:image"' not in h)
+
+    r = post(a, f"/projects/{sp}/delete", {}, page="/projects/new")
+    check("shots: deleting the project deletes its screenshot FILES", "Project deleted" in r.data.decode() and on_disk() == [])
 
     # ---------- profile photo ----------
     from PIL import Image

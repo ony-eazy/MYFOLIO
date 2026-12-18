@@ -40,8 +40,8 @@
         <div class="project-grid">
           {% for project in projects %}
             <article class="project-card">
-              {% if project.Image_url %}
-                <img src="{{ project.Image_url }}" alt="{{ project.Title }}">
+              {% if shots.get(project.Project_id) %}
+                <img src="{{ url_for('media', name=shots[project.Project_id][0]) }}" alt="{{ project.Title }}">
               {% endif %}
 
               <div class="project-body">

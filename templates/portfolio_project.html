@@ -12,6 +12,11 @@
     {% set share_url = url_for('portfolio_project', username=owner.Username,
                                project_id=project.Project_id, _external=True) %}
     {% set share_type = "article" %}
+    {% set share_image = url_for('media', name=shots[0], _external=True) if shots else none %}
+    {% include "_share_meta.html" %}
+    {% if not owner.Is_published %}
+      <meta name="robots" content="noindex">
+    {% endif %}
     {% include "_share_meta.html" %}
     {% if not owner.Is_published %}
       <meta name="robots" content="noindex">
@@ -69,8 +74,29 @@
       </div>
     </section>
 
-    {% if project.Image_url %}
-      <img src="{{ project.Image_url }}" alt="{{ project.Title }}" class="project-image" onerror="this.remove()">
+    <!-- screenshots: the cover large, the others beneath it. Click one to see it full size -->
+    {% if shots %}
+      <a href="{{ url_for('media', name=shots[0]) }}" target="_blank">
+        <img src="{{ url_for('media', name=shots[0]) }}" alt="{{ project.Title }}" class="project-image">
+      </a>
+      {% if shots|length > 1 %}
+        <div class="more-shots">
+          {% for name in shots[1:] %}
+            <a href="{{ url_for('media', name=name) }}" target="_blank">
+              <img src="{{ url_for('media', name=name) }}" alt="{{ project.Title }}, screenshot {{ loop.index + 1 }}" loading="lazy">
+            </a>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endif %}
+
+    <!-- the demo video, playing right here -->
+    {% if video %}
+      <div class="video-box">
+        <iframe src="{{ video }}" title="{{ project.Title }} demo video" loading="lazy"
+                allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen
+                referrerpolicy="strict-origin-when-cross-origin"></iframe>
+      </div>
     {% endif %}
 
     <!-- 2. the case study — only the parts that were written -->

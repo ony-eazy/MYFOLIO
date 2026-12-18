@@ -70,7 +70,10 @@
               {% if p.show_updated %}{{ " · " if bits or p.show_stars }}Updated {{ p.Github_pushed_at|timeago }}{% endif %}
             </p>
             {% if p.Description %}<p class="text">{{ p.Description }}</p>{% endif %}
-            {% if p.Image_url %}<img src="{{ p.Image_url }}" alt="" class="shot" onerror="this.remove()">{% endif %}
+            {% for name in shots.get(p.Project_id, []) %}
+              <img src="{{ url_for('media', name=name) }}" alt="" class="shot">
+            {% endfor %}
+            {% if p.Video_url %}<p class="meta">Demo video: <a href="{{ p.Video_url }}">{{ p.Video_url }}</a></p>{% endif %}
 
             <ul class="contact">
               {% if p.Github_url and p.Github_url.startswith(('https://', 'http://')) %}

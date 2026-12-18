@@ -630,3 +630,39 @@
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* ---------- project screenshots on the form ---------- */
+.shot-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 0.8rem;
+  margin-bottom: 1rem;
+}
+
+.shot-item img {
+  width: 100%;
+  aspect-ratio: 16 / 10;         /* all thumbnails the same shape */
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid rgba(169, 164, 196, 0.35);
+}
+
+.shot-remove {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.3rem;
+  font-size: 0.85rem;
+  color: var(--mist);
+}
+
+.profile-card .shot-remove input[type="checkbox"] {
+  width: auto;                   /* undo the full-width text-box style */
+  margin: 0;
+  accent-color: #e06b6b;
+}
+
+.shot-cover {
+  color: var(--candle);
+  font-weight: 600;
+}
