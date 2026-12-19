@@ -21,9 +21,27 @@ from flask import Flask, render_template, request, redirect, url_for, flash, ses
 import mysql.connector
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.exceptions import RequestEntityTooLarge
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 app = Flask(__name__)
 app.secret_key = os.getenv("SECRET_KEY")
+if not app.secret_key:
+    # without it, anyone could forge a login cookie — refuse to start instead
+    raise RuntimeError("SECRET_KEY is missing from .env / the host's settings")
+
+# login cookies: never readable by JavaScript, not sent by other sites' forms,
+# and on the live site (HTTPS=1) only sent over encrypted connections
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=os.getenv("HTTPS") == "1",
+)
+
+# online, a "proxy" sits in front of Flask. ProxyFix reads the visitor's real address
+# and https:// from it. ONLY when BEHIND_PROXY=1 — otherwise anyone could fake their address
+if os.getenv("BEHIND_PROXY") == "1":
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
 csrf = CSRFProtect(app)  # every POST must now include a valid csrf_token
 
 # where uploaded images are kept, and how big an upload can be
@@ -2412,4 +2430,5 @@ def about():
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    # debug mode ONLY when .env says FLASK_DEBUG=1 — never on the live site
+    app.run(debug=os.getenv("FLASK_DEBUG") == "1")
