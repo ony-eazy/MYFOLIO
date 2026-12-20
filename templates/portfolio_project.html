@@ -17,10 +17,6 @@
     {% if not owner.Is_published %}
       <meta name="robots" content="noindex">
     {% endif %}
-    {% include "_share_meta.html" %}
-    {% if not owner.Is_published %}
-      <meta name="robots" content="noindex">
-    {% endif %}
   {% endif %}
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='dashboard_style.css') }}">
