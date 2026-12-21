@@ -291,6 +291,7 @@ LANGUAGES = [
     ("css",        "CSS"),
 ]
 REQUEST_DAYS = 30   # testimonial links stop working after this many days
+MAX_LINKS_AT_ONCE = 20   # how many testimonial links can be made in one go
 STAR_MIN = 5          # ⭐ only shown from this many stars (so nobody shows "⭐ 0")
 RECENT_DAYS = 183     # "Updated …" only shown if the last push was within ~6 months
 
@@ -1584,7 +1585,7 @@ def testimonials():
         "LEFT JOIN projects p ON p.Project_id = r.Project_id "
         "WHERE r.User_id = %s AND r.Used_at IS NULL "
         "AND r.Created_at > NOW() - INTERVAL %s DAY "
-        "ORDER BY r.Created_at DESC",
+        "ORDER BY r.Created_at DESC, r.Label",
         (session["user_id"], REQUEST_DAYS)
     )
     open_requests = cursor.fetchall()
@@ -1605,16 +1606,25 @@ def testimonials():
 
     return render_template("testimonials.html", my_projects=my_projects,
                            open_requests=open_requests, received=received, days=REQUEST_DAYS,
+                           max_links=MAX_LINKS_AT_ONCE,
                            provider_labels=VERIFY_LABELS)
 
 
-# makes a new single-use link
+# makes new single-use links: one for each name typed (one name per line)
 @app.route("/testimonials/request", methods=["POST"])
 def request_testimonial():
     if "user_id" not in session:
         return login_redirect()
 
-    label = request.form.get("label", "").strip()[:100] or None
+    # one name per line; empty lines are skipped
+    lines = request.form.get("labels", "").splitlines()
+    labels = [line.strip()[:100] for line in lines if line.strip()]
+    if not labels:
+        labels = [None]                      # no names → one unlabelled link
+    if len(labels) > MAX_LINKS_AT_ONCE:
+        flash(f"You can create up to {MAX_LINKS_AT_ONCE} links at a time.", "error")
+        return redirect(url_for("testimonials"))
+
     # "" (General) or anything that isn't a number → None
     project_id = request.form.get("project_id", type=int)
 
@@ -1633,17 +1643,21 @@ def request_testimonial():
             flash("Please choose one of your own projects.", "error")
             return redirect(url_for("testimonials"))
 
-    token = secrets.token_urlsafe(32)        # 43 random characters, e.g. "x7Kp2mQ9vLr..."
-    cursor.execute(
-        "INSERT INTO testimonial_requests (Token, User_id, Label, Project_id) "
-        "VALUES (%s, %s, %s, %s)",
-        (token, session["user_id"], label, project_id)
-    )
+    for label in labels:
+        token = secrets.token_urlsafe(32)    # 43 random characters, e.g. "x7Kp2mQ9vLr..."
+        cursor.execute(
+            "INSERT INTO testimonial_requests (Token, User_id, Label, Project_id) "
+            "VALUES (%s, %s, %s, %s)",
+            (token, session["user_id"], label, project_id)
+        )
     conn.commit()
     cursor.close()
     conn.close()
 
-    flash("Link created! Copy it below and send it.", "success")
+    if len(labels) == 1:
+        flash("Link created! Copy it below and send it.", "success")
+    else:
+        flash(f"{len(labels)} links created! Copy them below and send one to each person.", "success")
     return redirect(url_for("testimonials"))
 
 

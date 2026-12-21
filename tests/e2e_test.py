@@ -691,16 +691,32 @@ try:
     check("csrf: never redirects to another site", "evil.example" not in r.headers.get("Location", ""))
 
     # ---------- testimonials: request links ----------
-    r = post(a, "/testimonials/request", {"label": "Sarah", "project_id": str(pid)}, page="/testimonials")
+    r = post(a, "/testimonials/request", {"labels": "Sarah", "project_id": str(pid)}, page="/testimonials")
     check("testimonials: link created", b"Link created" in r.data and b"About: ZZ Renamed" in r.data)
     tok = re.search(rb"/t/([A-Za-z0-9_-]{40,})", r.data).group(1).decode()
-    r = post(a, "/testimonials/request", {"label": "x", "project_id": str(other_id)}, page="/testimonials")
+    r = post(a, "/testimonials/request", {"labels": "x", "project_id": str(other_id)}, page="/testimonials")
     check("testimonials: can't request about someone else's project", b"your own projects" in r.data)
-    post(a, "/testimonials/request", {"label": "Cancel me", "project_id": ""}, page="/testimonials")
+    post(a, "/testimonials/request", {"labels": "Cancel me", "project_id": ""}, page="/testimonials")
     tok_c = q("SELECT Token FROM testimonial_requests WHERE User_id=%s AND Label='Cancel me'", (uid,))[0][0]
     r = post(a, f"/testimonials/request/{tok_c}/cancel", {}, page="/testimonials")
     check("testimonials: cancel link", b"Link cancelled" in r.data and
           q("SELECT COUNT(*) FROM testimonial_requests WHERE Token=%s", (tok_c,))[0][0] == 0)
+    # several names at once: one link each, empty lines skipped
+    r = post(a, "/testimonials/request", {"labels": "Multi A\r\n\r\n  Multi B  \r\nMulti C", "project_id": str(pid)},
+             page="/testimonials")
+    many = q("SELECT Label, Token, Project_id FROM testimonial_requests WHERE User_id=%s AND Label LIKE 'Multi%%' "
+             "ORDER BY Label", (uid,))
+    check("testimonials: several links at once", b"3 links created" in r.data and b"Copy all" in r.data
+          and [x[0] for x in many] == ["Multi A", "Multi B", "Multi C"]
+          and len({x[1] for x in many}) == 3 and all(x[2] == pid for x in many), str(many))
+    count = "SELECT COUNT(*) FROM testimonial_requests WHERE User_id=%s"
+    had = q(count, (uid,))[0][0]
+    r = post(a, "/testimonials/request", {"labels": "\n".join(["Too many"] * (m.MAX_LINKS_AT_ONCE + 1)), "project_id": ""},
+             page="/testimonials")
+    check("testimonials: too many links at once -> none made", b"links at a time" in r.data
+          and q(count, (uid,))[0][0] == had)
+    for x in many:
+        post(a, f"/testimonials/request/{x[1]}/cancel", {}, page="/testimonials")
     check("testimonials: owner opening own link is blocked", b"your own link" in a.get(f"/t/{tok}").data)
 
     # ---------- testimonials: a stranger writes one ----------
@@ -740,7 +756,7 @@ try:
     check("owner: hide", b"Hidden" in r.data)
 
     # second testimonial about project 2, then delete project 2 -> becomes General
-    post(a, "/testimonials/request", {"label": "P2", "project_id": str(pid2)}, page="/testimonials")
+    post(a, "/testimonials/request", {"labels": "P2", "project_id": str(pid2)}, page="/testimonials")
     tok2 = q("SELECT Token FROM testimonial_requests WHERE User_id=%s AND Label='P2'", (uid,))[0][0]
     post(s, f"/t/{tok2}", dict(w, author_name="Tom"))
     r = post(a, f"/projects/{pid2}/delete", {}, page="/projects/new")
@@ -764,7 +780,7 @@ try:
         m.requests.get = lambda *args, **kw: Reply(person)
 
     def new_link(label):
-        post(a, "/testimonials/request", {"label": label, "project_id": ""}, page="/testimonials")
+        post(a, "/testimonials/request", {"labels": label, "project_id": ""}, page="/testimonials")
         return q("SELECT Token FROM testimonial_requests WHERE User_id=%s AND Label=%s", (uid, label))[0][0]
 
     def sign_in(client, token, site, **change):

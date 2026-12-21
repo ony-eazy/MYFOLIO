@@ -27,11 +27,13 @@
     <section class="panel">
       <h2>Request a testimonial</h2>
       <p class="hint">Create a private link and send it to a client, teammate or teacher.
+        Asking several people? Put each name on its own line (up to {{ max_links }}) and everyone gets their own link.
         Each link works once and expires after {{ days }} days.</p>
       <form action="/testimonials/request" method="post" class="request-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="text" name="label" maxlength="100" aria-label="Who is it for?"
-               placeholder="Who is it for? e.g. Sarah from Acme">
+        <textarea name="labels" id="labels" rows="3" data-max="{{ max_links }}"
+                  aria-label="Who is it for? One name per line"
+                  placeholder="Who is it for? One name per line, e.g.&#10;Sarah from Acme&#10;Mr Bello"></textarea>
         <select name="project_id" aria-label="What is it about?">
           <option value="">General (about me)</option>
           {% for p in my_projects %}
@@ -44,7 +46,12 @@
 
     <!-- 2. links nobody has used yet -->
     <section class="panel">
-      <h2>Open links</h2>
+      <div class="panel-head">
+        <h2>Open links</h2>
+        {% if open_requests|length > 1 %}
+          <button type="button" class="copy-btn" id="copyAllBtn">Copy all</button>
+        {% endif %}
+      </div>
       {% for r in open_requests %}
         <div class="request-row">
           <div class="request-info">

@@ -44,7 +44,7 @@
   gap: 0.5rem;
 }
 
-.request-form input[type="text"],
+.request-form textarea,
 .request-form select,
 .link-box {
   flex: 1;
@@ -57,10 +57,28 @@
   font: inherit;
 }
 
-.request-form input[type="text"]:focus,
+.request-form textarea:focus,
 .request-form select:focus {
   outline: none;
   border-color: var(--candle);
+}
+
+/* the names box gets its own line above the dropdown + button */
+.request-form textarea {
+  flex-basis: 100%;
+  resize: vertical;
+}
+
+/* heading on the left, "Copy all" on the right */
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.6rem;
+}
+
+.panel-head h2 {
+  margin: 0;
 }
 
 #requestBtn {
